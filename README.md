@@ -73,6 +73,25 @@ npm run web
 npm run typecheck
 ```
 
+### بناء ملف APK للتجربة عبر EAS Build
+
+المشروع مهيأ عبر `eas.json` بملف تعريف `preview` يُنتج ملف **APK** قابلاً للتثبيت مباشرة على هاتف Android (أما `production` فيُنتج `AAB` للنشر على Google Play).
+
+```bash
+# 1) تسجيل الدخول بحساب Expo (مرة واحدة)
+npx eas-cli@latest login
+
+# 2) ربط المشروع بحساب EAS (مرة واحدة) — يضيف projectId إلى app.json
+npx eas-cli@latest init
+
+# 3) بناء APK للتجربة
+npx eas-cli@latest build --platform android --profile preview
+```
+
+- عند أول بناء يسأل EAS عن توليد **Android Keystore**؛ اختر **Yes** ليُنشئه ويحفظه نيابةً عنك. لا تُضف أي مفاتيح توقيع إلى المستودع.
+- بعد انتهاء البناء يظهر رابط تنزيل APK (ويمكن عرضه لاحقاً بالأمر `npx eas-cli@latest build:list`). افتح الرابط من الهاتف أو امسح رمز QR لتثبيت التطبيق، مع السماح بتثبيت التطبيقات من مصادر غير معروفة إن طلب Android ذلك.
+- لبناء نسخة الإنتاج (AAB): `npx eas-cli@latest build --platform android --profile production`.
+
 > الخطوط العربية (Cairo و Amiri Quran) وملفات البيانات مضمّنة محلياً، لذا يعمل التطبيق دون اتصال بالكامل باستثناء جلب قائمة القرّاء وبثّ الصوت.
 
 ### إعادة توليد البيانات المضمّنة (اختياري)
@@ -97,6 +116,7 @@ npm run build:data
 ├── App.tsx                     # نقطة الدخول: الخطوط، شاشة البداية، مزوّدات السياق
 ├── index.ts                    # تسجيل التطبيق + react-native-gesture-handler
 ├── app.json                    # إعدادات Expo (الأيقونة، شاشة البداية، الصوت في الخلفية)
+├── eas.json                    # ملفات تعريف EAS Build (preview: APK، production: AAB)
 ├── assets/
 │   ├── icon.png                # شعار التطبيق (أيقونة + شاشة بداية)
 │   ├── quran.json              # نص القرآن الكريم (دون اتصال)

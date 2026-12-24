@@ -1,16 +1,16 @@
 {
   "expo": {
     "name": "BO Quran",
-    "slug": "sakinah-quran",
+    "slug": "bo-quran",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "sakinah",
+    "scheme": "boquran",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#063D38",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.sakinah.quran",
+      "bundleIdentifier": "com.boulouiz.boquran",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
@@ -18,7 +18,8 @@
       }
     },
     "android": {
-      "package": "com.sakinah.quran",
+      "package": "com.boulouiz.boquran",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#063D38",
         "foregroundImage": "./assets/icon.png"
