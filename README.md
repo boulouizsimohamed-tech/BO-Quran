@@ -89,6 +89,7 @@ npx eas-cli@latest build --platform android --profile preview
 ```
 
 - عند أول بناء يسأل EAS عن توليد **Android Keystore**؛ اختر **Yes** ليُنشئه ويحفظه نيابةً عنك. لا تُضف أي مفاتيح توقيع إلى المستودع.
+- يستخدم المشروع إضافة `expo-build-properties` لتعطيل تصغير الشيفرة (R8) وضغط الموارد في نسخ release، لتفادي فشل `minifyReleaseWithR8` أثناء البناء.
 - بعد انتهاء البناء يظهر رابط تنزيل APK (ويمكن عرضه لاحقاً بالأمر `npx eas-cli@latest build:list`). افتح الرابط من الهاتف أو امسح رمز QR لتثبيت التطبيق، مع السماح بتثبيت التطبيقات من مصادر غير معروفة إن طلب Android ذلك.
 - لبناء نسخة الإنتاج (AAB): `npx eas-cli@latest build --platform android --profile production`.
 
