@@ -1,0 +1,46 @@
+# Dependencies & caches
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Signing keys & native credentials
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.orig.*
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+# Native build artifacts (managed / generated native folders)
+/android
+/ios
+.kotlin/
+android/app/build/
+android/.gradle/
+ios/Pods/
+ios/build/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml

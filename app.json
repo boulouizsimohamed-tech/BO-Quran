@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "BO Quran",
+    "slug": "sakinah-quran",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "sakinah",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#063D38",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sakinah.quran",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.sakinah.quran",
+      "adaptiveIcon": {
+        "backgroundColor": "#063D38",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/icon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#063D38",
+          "image": "./assets/icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#063D38",
+            "image": "./assets/icon.png"
+          }
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
