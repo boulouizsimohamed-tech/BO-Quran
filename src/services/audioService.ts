@@ -1,10 +1,9 @@
 import {
-  Audio,
-  InterruptionModeAndroid,
-  InterruptionModeIOS,
-  type AVPlaybackStatus,
-  type AVPlaybackStatusSuccess,
-} from 'expo-av';
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioStatus as ExpoAudioStatus,
+} from 'expo-audio';
 import type { Reciter } from '../types';
 import { padSurahNumber } from '../utils/format';
 
@@ -149,6 +148,9 @@ export function toUserAudioError(error: unknown): string {
 
 let audioModePromise: Promise<void> | null = null;
 
+/** Playback status emitted by `expo-audio` for an `AudioPlayer`. */
+export type PlaybackStatus = ExpoAudioStatus;
+
 /**
  * Configures the shared audio session once: plays in silent mode (iOS),
  * keeps playing in background, and pauses respectfully when other apps take
@@ -156,14 +158,12 @@ let audioModePromise: Promise<void> | null = null;
  */
 export function configureAudioMode(): Promise<void> {
   if (!audioModePromise) {
-    audioModePromise = Audio.setAudioModeAsync({
-      allowsRecordingIOS: false,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: true,
-      shouldDuckAndroid: false,
-      playThroughEarpieceAndroid: false,
-      interruptionModeIOS: InterruptionModeIOS.DoNotMix,
-      interruptionModeAndroid: InterruptionModeAndroid.DoNotMix,
+    audioModePromise = setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+      shouldRouteThroughEarpiece: false,
     }).catch((error: unknown) => {
       audioModePromise = null;
       throw new AudioPlaybackError('MODE', extractErrorMessage(error), error);
@@ -173,27 +173,43 @@ export function configureAudioMode(): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Low-level sound operations                                                */
+/*  Streaming player lifecycle                                                */
 /* -------------------------------------------------------------------------- */
 
-export function isPlaybackLoaded(status: AVPlaybackStatus): status is AVPlaybackStatusSuccess {
-  return status.isLoaded;
+export interface SurahPlayerHandle {
+  /** Requests playback. Async failures surface through the status listener. */
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seekTo(positionMillis: number): Promise<void>;
+  /** Detaches listeners and releases the native player. Never throws. */
+  dispose(): void;
 }
 
-export interface CreateSurahSoundOptions {
+export interface CreateSurahPlayerOptions {
   autoPlay: boolean;
   positionMillis?: number;
-  onStatus: (status: AVPlaybackStatus) => void;
+  onStatus: (status: PlaybackStatus) => void;
+}
+
+export interface CreatedSurahPlayer {
+  player: SurahPlayerHandle;
+  status: PlaybackStatus;
+}
+
+function toPlaybackError(code: AudioErrorCode, error: unknown): AudioPlaybackError {
+  return error instanceof AudioPlaybackError
+    ? error
+    : new AudioPlaybackError(code, extractErrorMessage(error), error);
 }
 
 /**
- * Creates a streaming `Audio.Sound` for a surah URL.
- * Always rejects with `AudioPlaybackError('LOAD')`.
+ * Creates a streaming `expo-audio` player for a surah URL.
+ * Always rejects with `AudioPlaybackError` when the player cannot be created.
  */
-export async function createSurahSoundAsync(
+export async function createSurahPlayerAsync(
   url: string,
-  options: CreateSurahSoundOptions,
-): Promise<{ sound: Audio.Sound; status: AVPlaybackStatus }> {
+  options: CreateSurahPlayerOptions,
+): Promise<CreatedSurahPlayer> {
   try {
     await configureAudioMode();
   } catch (error) {
@@ -201,60 +217,94 @@ export async function createSurahSoundAsync(
     console.warn('[audioService] Audio mode configuration failed', error);
   }
 
+  let nativePlayer: AudioPlayer | null = null;
+  let subscription: { remove(): void } | null = null;
+  let disposed = false;
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+
+    try {
+      subscription?.remove();
+    } catch (error) {
+      console.warn('[audioService] Failed to remove playback listener', error);
+    }
+    subscription = null;
+
+    const player = nativePlayer;
+    nativePlayer = null;
+    if (!player) return;
+
+    try {
+      // `release()` detaches the native SharedObject and frees the ExoPlayer /
+      // AVPlayer; `remove()` alone only detaches it from the module registry.
+      player.release();
+    } catch (error) {
+      console.warn('[audioService] Failed to release audio player', error);
+    }
+  };
+
+  const requirePlayer = (code: AudioErrorCode): AudioPlayer => {
+    if (disposed || !nativePlayer) {
+      throw new AudioPlaybackError(code, 'The audio player has already been released.');
+    }
+    return nativePlayer;
+  };
+
   try {
-    const result = await Audio.Sound.createAsync(
-      { uri: url },
-      {
-        shouldPlay: options.autoPlay,
-        positionMillis: Math.max(0, Math.floor(options.positionMillis ?? 0)),
-        progressUpdateIntervalMillis: 200,
-        rate: 1.0,
-        shouldCorrectPitch: true,
-        volume: 1.0,
+    const player = createAudioPlayer({ uri: url }, { updateInterval: 200 });
+    nativePlayer = player;
+
+    player.volume = 1.0;
+    player.shouldCorrectPitch = true;
+
+    subscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (disposed) return;
+      try {
+        options.onStatus(status);
+      } catch (error) {
+        console.error('[audioService] Playback status handler failed', error);
+      }
+    });
+
+    const startSeconds = Math.max(0, Math.floor(options.positionMillis ?? 0)) / 1000;
+    if (startSeconds > 0) {
+      await player.seekTo(startSeconds);
+    }
+    if (options.autoPlay) {
+      player.play();
+    }
+
+    const handle: SurahPlayerHandle = {
+      async play(): Promise<void> {
+        try {
+          requirePlayer('PLAY').play();
+        } catch (error) {
+          throw toPlaybackError('PLAY', error);
+        }
       },
-      options.onStatus,
-    );
-    return { sound: result.sound, status: result.status };
-  } catch (error) {
-    throw new AudioPlaybackError('LOAD', extractErrorMessage(error), error);
-  }
-}
+      async pause(): Promise<void> {
+        try {
+          requirePlayer('PAUSE').pause();
+        } catch (error) {
+          throw toPlaybackError('PAUSE', error);
+        }
+      },
+      async seekTo(positionMillis: number): Promise<void> {
+        const seconds = Math.max(0, Math.floor(positionMillis)) / 1000;
+        try {
+          await requirePlayer('SEEK').seekTo(seconds);
+        } catch (error) {
+          throw toPlaybackError('SEEK', error);
+        }
+      },
+      dispose,
+    };
 
-/** Detaches listeners and unloads the sound. Never throws. */
-export async function safeUnloadSound(sound: Audio.Sound | null): Promise<void> {
-  if (!sound) return;
-  try {
-    sound.setOnPlaybackStatusUpdate(null);
-  } catch {
-    // ignore: the native object may already be released
-  }
-  try {
-    await sound.unloadAsync();
-  } catch {
-    // ignore: unloading an already unloaded sound is harmless
-  }
-}
-
-export async function playSound(sound: Audio.Sound): Promise<void> {
-  try {
-    await sound.playAsync();
+    return { player: handle, status: player.currentStatus };
   } catch (error) {
-    throw new AudioPlaybackError('PLAY', extractErrorMessage(error), error);
-  }
-}
-
-export async function pauseSound(sound: Audio.Sound): Promise<void> {
-  try {
-    await sound.pauseAsync();
-  } catch (error) {
-    throw new AudioPlaybackError('PAUSE', extractErrorMessage(error), error);
-  }
-}
-
-export async function seekSound(sound: Audio.Sound, positionMillis: number): Promise<void> {
-  try {
-    await sound.setPositionAsync(Math.max(0, Math.floor(positionMillis)));
-  } catch (error) {
-    throw new AudioPlaybackError('SEEK', extractErrorMessage(error), error);
+    dispose();
+    throw toPlaybackError('LOAD', error);
   }
 }

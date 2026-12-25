@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import * as SplashScreen from 'expo-splash-screen';
 import {
   AmiriQuran_400Regular,
 } from '@expo-google-fonts/amiri-quran';
@@ -15,14 +14,21 @@ import {
 } from '@expo-google-fonts/cairo';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppErrorBoundary } from './src/components/AppErrorBoundary';
 import { AudioProvider } from './src/context/AudioContext';
 import { QuranProvider } from './src/context/QuranContext';
 import { SettingsProvider } from './src/context/SettingsContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { ThemeProvider, useTheme } from './src/theme';
+import { hideSplashSafely, preventSplashAutoHideSafely } from './src/utils/splash';
 
 // Keep the native splash visible while fonts, theme and settings hydrate.
-SplashScreen.preventAutoHideAsync().catch(() => undefined);
+preventSplashAutoHideSafely();
+
+/** If bundled font loading stalls, keep going with system fonts. */
+const FONT_LOAD_TIMEOUT_MS = 5000;
+/** Last-resort guard so a stuck provider can never keep the splash forever. */
+const SPLASH_READY_TIMEOUT_MS = 4000;
 
 const FONT_MAP = {
   AmiriQuran_400Regular,
@@ -47,10 +53,17 @@ function AppShell({ ready }: AppShellProps) {
 
   useEffect(() => {
     if (!ready) return undefined;
+
+    let cancelled = false;
     const frame = requestAnimationFrame(() => {
-      SplashScreen.hideAsync().catch(() => undefined);
+      if (cancelled) return;
+      void hideSplashSafely();
     });
-    return () => cancelAnimationFrame(frame);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
   }, [ready]);
 
   return (
@@ -67,21 +80,22 @@ function AppShell({ ready }: AppShellProps) {
  * Provider order:
  *   GestureHandlerRootView → SafeAreaProvider → ThemeProvider (palette +
  *   persisted mode) → SettingsProvider (font size, last read, reciter) →
- *   QuranProvider (offline validated text) → AudioProvider (expo-av streaming)
+ *   QuranProvider (offline validated text) → AudioProvider (expo-audio streaming)
  *   → AppNavigator.
  *
  * ThemeProvider and SettingsProvider render their children only after local
  * storage has been restored, preventing any light/dark or RTL layout flash.
  */
-export default function App() {
+function AppRoot() {
   const [fontsLoaded, fontError] = useFonts(FONT_MAP);
+  const [fontTimedOut, setFontTimedOut] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
 
   const handleThemeReady = useCallback(() => setThemeReady(true), []);
   const handleSettingsReady = useCallback(() => setSettingsReady(true), []);
 
-  const fontsReady = fontsLoaded || fontError != null;
+  const fontsReady = fontsLoaded || fontError != null || fontTimedOut;
 
   useEffect(() => {
     if (fontError) {
@@ -89,7 +103,29 @@ export default function App() {
     }
   }, [fontError]);
 
-  // Keep the native splash up until the fonts are available.
+  useEffect(() => {
+    if (fontsLoaded || fontError != null) return undefined;
+
+    const timer = setTimeout(() => {
+      console.warn('[App] Font loading timed out; continuing with system fonts.');
+      setFontTimedOut(true);
+    }, FONT_LOAD_TIMEOUT_MS);
+
+    return () => clearTimeout(timer);
+  }, [fontsLoaded, fontError]);
+
+  useEffect(() => {
+    if (!fontsReady || (themeReady && settingsReady)) return undefined;
+
+    const timer = setTimeout(() => {
+      console.warn('[App] Startup readiness timed out; hiding splash to avoid a stuck launch.');
+      void hideSplashSafely();
+    }, SPLASH_READY_TIMEOUT_MS);
+
+    return () => clearTimeout(timer);
+  }, [fontsReady, themeReady, settingsReady]);
+
+  // Keep the native splash up until the fonts are available (or time out).
   if (!fontsReady) return null;
 
   return (
@@ -106,6 +142,18 @@ export default function App() {
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/**
+ * Root error boundary lives outside every provider so JavaScript render errors
+ * anywhere in the tree show an on-screen fallback instead of a blank/crashed app.
+ */
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <AppRoot />
+    </AppErrorBoundary>
   );
 }
 

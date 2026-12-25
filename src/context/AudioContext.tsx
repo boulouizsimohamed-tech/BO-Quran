@@ -8,21 +8,19 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { Audio, type AVPlaybackStatus } from 'expo-av';
 import type { AudioStatus, Reciter } from '../types';
 import { useSettings } from './SettingsContext';
 import {
   AudioPlaybackError,
   buildSurahAudioUrl,
-  createSurahSoundAsync,
+  configureAudioMode,
+  createSurahPlayerAsync,
   findNextAvailableSurah,
   findPreviousAvailableSurah,
   isValidSurahNumber,
-  pauseSound,
-  playSound,
-  safeUnloadSound,
-  seekSound,
   toUserAudioError,
+  type PlaybackStatus,
+  type SurahPlayerHandle,
 } from '../services/audioService';
 import { clamp } from '../utils/format';
 
@@ -84,6 +82,10 @@ const INITIAL_STATE: InternalState = {
   isBuffering: false,
 };
 
+function secondsToMillis(seconds: number): number {
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0;
+}
+
 export function AudioProvider({ children }: PropsWithChildren) {
   const { reciter } = useSettings();
 
@@ -94,7 +96,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
   });
 
   /* ------------------------------- Refs -------------------------------- */
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const playerRef = useRef<SurahPlayerHandle | null>(null);
   const loadIdRef = useRef(0);
   const statusRef = useRef<AudioStatus>('idle');
   const errorRef = useRef<string | null>(null);
@@ -149,17 +151,24 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
   /* ------------------------ Playback status handler --------------------- */
   const handleStatus = useCallback(
-    (token: number, status: AVPlaybackStatus) => {
+    (token: number, status: PlaybackStatus, autoPlay: boolean) => {
       if (token !== loadIdRef.current) return;
+      // Errors are terminal for this load; stale or later updates must not overwrite them.
+      if (statusRef.current === 'error') return;
 
-      if (!status.isLoaded) {
-        if (status.error) {
-          fail(token, new AudioPlaybackError('LOAD', status.error));
-        }
+      if (status.error) {
+        fail(token, new AudioPlaybackError('LOAD', status.error));
         return;
       }
 
-      commitProgress(status.positionMillis ?? 0, status.durationMillis ?? durationRef.current);
+      const positionMillis = secondsToMillis(status.currentTime);
+      const durationMillis = secondsToMillis(status.duration);
+      if (status.isLoaded || positionMillis > 0) {
+        commitProgress(positionMillis, durationMillis > 0 ? durationMillis : undefined);
+      } else if (durationMillis > 0) {
+        // Keep a requested start position until the player reports a real one.
+        commitProgress(positionRef.current, durationMillis);
+      }
       commitBuffering(Boolean(status.isBuffering));
 
       if (status.didJustFinish) {
@@ -181,13 +190,16 @@ export function AudioProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      if (status.isPlaying) {
+      if (status.playing) {
         if (statusRef.current !== 'playing') commitStatus('playing');
         return;
       }
 
-      // The createAsync resolution owns the loading -> playing/paused transition.
-      if (statusRef.current === 'loading') return;
+      if (statusRef.current === 'loading') {
+        // A non-autoplay player loads in the background and rests paused once ready.
+        if (!autoPlay && status.isLoaded) commitStatus('paused');
+        return;
+      }
 
       // Mid-stream buffering while playing: keep "playing" so the UI shows a spinner.
       if (statusRef.current === 'playing' && status.isBuffering) return;
@@ -195,36 +207,6 @@ export function AudioProvider({ children }: PropsWithChildren) {
       if (statusRef.current === 'playing') {
         commitStatus('paused');
       }
-    },
-    [commitBuffering, commitProgress, commitStatus, fail],
-  );
-
-  const applyLoadedStatus = useCallback(
-    (token: number, status: AVPlaybackStatus, autoPlay: boolean) => {
-      if (token !== loadIdRef.current) return;
-
-      if (!status.isLoaded) {
-        if (status.error) fail(token, new AudioPlaybackError('LOAD', status.error));
-        return;
-      }
-
-      commitProgress(status.positionMillis ?? 0, status.durationMillis ?? 0);
-      commitBuffering(Boolean(status.isBuffering));
-
-      if (status.isPlaying) {
-        commitStatus('playing');
-        return;
-      }
-
-      if (autoPlay) {
-        // shouldPlay was requested; stay in "loading" until playback actually starts.
-        if (statusRef.current !== 'paused' && statusRef.current !== 'error') {
-          commitStatus('loading');
-        }
-        return;
-      }
-
-      if (statusRef.current !== 'error') commitStatus('paused');
     },
     [commitBuffering, commitProgress, commitStatus, fail],
   );
@@ -250,9 +232,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
       setProgress({ positionMillis: startAt, durationMillis: 0 });
 
       // Release the previous stream before creating the next one.
-      const previousSound = soundRef.current;
-      soundRef.current = null;
-      if (previousSound) void safeUnloadSound(previousSound);
+      const previousPlayer = playerRef.current;
+      playerRef.current = null;
+      previousPlayer?.dispose();
 
       let url: string;
       try {
@@ -262,12 +244,12 @@ export function AudioProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      let result: { sound: Audio.Sound; status: AVPlaybackStatus };
+      let result: { player: SurahPlayerHandle; status: PlaybackStatus };
       try {
-        result = await createSurahSoundAsync(url, {
+        result = await createSurahPlayerAsync(url, {
           autoPlay,
           positionMillis: startAt,
-          onStatus: (status) => handleStatus(token, status),
+          onStatus: (status) => handleStatus(token, status, autoPlay),
         });
       } catch (error) {
         fail(token, error);
@@ -276,24 +258,35 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
       // A newer load (or unmount) superseded this request while it was in flight.
       if (token !== loadIdRef.current) {
-        void safeUnloadSound(result.sound);
+        result.player.dispose();
         return;
       }
 
-      soundRef.current = result.sound;
-      applyLoadedStatus(token, result.status, autoPlay);
+      playerRef.current = result.player;
+
+      // The player may have emitted status updates while it was being created, or
+      // `currentStatus` may already be settled (e.g. a cached/offline source).
+      handleStatus(token, result.status, autoPlay);
     },
-    [applyLoadedStatus, fail, handleStatus],
+    [fail, handleStatus],
   );
 
   useEffect(() => {
     loadSurahRef.current = loadSurah;
   }, [loadSurah]);
 
+  // Warm up the shared audio session once on mount. Failure is non-fatal:
+  // playback still uses the platform defaults and surfaces any real error later.
+  useEffect(() => {
+    configureAudioMode().catch((error: unknown) => {
+      console.warn('[AudioProvider] Audio mode initialization failed', error);
+    });
+  }, []);
+
   /* ------------------------------ Controls ------------------------------ */
   const resume = useCallback(async () => {
-    const sound = soundRef.current;
-    if (!sound) {
+    const player = playerRef.current;
+    if (!player) {
       const surah = currentSurahRef.current;
       if (surah != null) await loadSurahRef.current(surah, { autoPlay: true });
       return;
@@ -310,19 +303,19 @@ export function AudioProvider({ children }: PropsWithChildren) {
     const token = loadIdRef.current;
     commitStatus('playing');
     try {
-      await playSound(sound);
+      await player.play();
     } catch (error) {
       fail(token, error);
     }
   }, [commitStatus, fail]);
 
   const pause = useCallback(async () => {
-    const sound = soundRef.current;
-    if (!sound) return;
+    const player = playerRef.current;
+    if (!player) return;
     const token = loadIdRef.current;
     commitStatus('paused');
     try {
-      await pauseSound(sound);
+      await player.pause();
     } catch (error) {
       fail(token, error);
     }
@@ -335,7 +328,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
       const currentStatus = statusRef.current;
       const sameLoadedTrack =
         currentSurahRef.current === surahNumber &&
-        soundRef.current !== null &&
+        playerRef.current !== null &&
         currentStatus !== 'error' &&
         currentStatus !== 'idle';
 
@@ -375,9 +368,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
   const seekTo = useCallback(
     async (millis: number) => {
-      const sound = soundRef.current;
+      const player = playerRef.current;
       const status = statusRef.current;
-      if (!sound || status === 'idle' || status === 'loading' || status === 'error') return;
+      if (!player || status === 'idle' || status === 'loading' || status === 'error') return;
 
       const duration = durationRef.current;
       const max = duration > 0 ? duration : positionRef.current;
@@ -387,7 +380,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
       const token = loadIdRef.current;
       commitProgress(target);
       try {
-        await seekSound(sound, target);
+        await player.seekTo(target);
       } catch (error) {
         fail(token, error);
       }
@@ -438,9 +431,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     return () => {
       loadIdRef.current += 1;
-      const sound = soundRef.current;
-      soundRef.current = null;
-      if (sound) void safeUnloadSound(sound);
+      const player = playerRef.current;
+      playerRef.current = null;
+      player?.dispose();
     };
   }, []);
 

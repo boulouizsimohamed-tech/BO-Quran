@@ -29,7 +29,9 @@ credentials.json
 google-services.json
 GoogleService-Info.plist
 
-# Native build artifacts (managed / generated native folders)
+# Native build artifacts (managed / generated native folders & local packages)
+*.apk
+*.aab
 /android
 /ios
 .kotlin/
