@@ -25,7 +25,15 @@ export interface MushafPageMeta {
 export interface MushafAyahSlice {
   ayahNumber: number;
   text: string;
+  /** Dynamic pagination: true when this ayah began on the previous page. */
+  continuedFromPrevious?: boolean;
+  /** Dynamic pagination: true when the rest of this ayah continues on the next page. */
+  continuesOnNext?: boolean;
+  /** Dynamic pagination: full verse text (used for tafsir when an ayah is split). */
+  fullText?: string;
 }
+
+export type MushafPaginationMode = 'mushaf' | 'dynamic';
 
 export interface MushafSegment {
   surah: Surah;
@@ -45,6 +53,16 @@ export interface MushafPageContent extends MushafPageMeta {
   firstAyah: number;
   /** Unique surah names present on the page, in reading order. */
   surahNames: string[];
+  /** Pagination that produced this page (standard 604-page Mushaf or dynamic reflow). */
+  mode?: MushafPaginationMode;
+  /** Dynamic pagination: tuned line height (px) that fills this page's frame. */
+  lineHeight?: number;
+  /** Dynamic pagination: balanced extra inset (px) above the text block. */
+  contentPadTop?: number;
+  /** Dynamic pagination: balanced extra inset (px) below the text block. */
+  contentPadBottom?: number;
+  /** Standard 604-page Mushaf page (1..604) holding this page's first verse. */
+  standardPageNumber?: number;
 }
 
 function encodeKey(surahNumber: number, ayahNumber: number): number {
@@ -76,6 +94,15 @@ export function getPageMeta(pageIndex: number): MushafPageMeta {
     juz: MUSHAF_PAGE_JUZ[safeIndex] ?? 1,
     hizb: MUSHAF_PAGE_HIZB[safeIndex] ?? 1,
   };
+}
+
+/** First verse (surah + ayah) printed at the top of a standard Mushaf page. */
+export function getMushafPageStartVerse(pageIndex: number): {
+  surahNumber: number;
+  ayahNumber: number;
+} {
+  const safeIndex = clamp(Math.round(pageIndex), 0, MUSHAF_PAGE_COUNT - 1);
+  return decodeKey(MUSHAF_PAGE_START_KEYS[safeIndex]);
 }
 
 /** Zero-based page index where a surah opens (page containing its first verse). */
@@ -188,6 +215,8 @@ export function buildMushafPage(data: QuranData, pageIndex: number): MushafPageC
     firstSurah: segments[0].surah,
     firstAyah: segments[0].startAyah,
     surahNames,
+    mode: 'mushaf',
+    standardPageNumber: meta.pageNumber,
   };
 }
 
@@ -204,11 +233,11 @@ export interface MushafToken {
 }
 
 /** Minimal space between tokens, in em (with a safety margin). */
-const SPACE_WIDTH_EM = 0.28;
+export const SPACE_WIDTH_EM = 0.28;
 /** Extra width safety so conservative estimates never overflow vertically. */
 const WIDTH_SAFETY = 1.08;
 /** Horizontal safety on the measured container width. */
-const CONTAINER_SAFETY = 0.95;
+export const CONTAINER_SAFETY = 0.95;
 
 const DIACRITIC_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\uFEFF]/;
 
@@ -233,13 +262,13 @@ function charWidthEm(char: string): number {
   return 0.44;
 }
 
-function estimateWordWidthEm(word: string): number {
+export function estimateWordWidthEm(word: string): number {
   let width = 0;
   for (const char of word) width += charWidthEm(char);
   return width * WIDTH_SAFETY;
 }
 
-function estimateMarkerWidthEm(ayahNumber: number): number {
+export function estimateMarkerWidthEm(ayahNumber: number): number {
   const digits = String(ayahNumber).length;
   // Ornate brackets plus digits in the Amiri Quran face, deliberately generous.
   return (1.5 + digits * 0.5) * WIDTH_SAFETY;
@@ -260,12 +289,15 @@ export function buildSegmentTokens(segment: MushafSegment): MushafToken[] {
     for (const word of words) {
       tokens.push({ text: word, kind: 'word', ayahNumber: ayah.ayahNumber, ornate });
     }
-    tokens.push({
-      text: '',
-      kind: 'marker',
-      ayahNumber: ayah.ayahNumber,
-      ornate: false,
-    });
+    // A split ayah only shows its ornate marker on the page where it ends.
+    if (!ayah.continuesOnNext) {
+      tokens.push({
+        text: '',
+        kind: 'marker',
+        ayahNumber: ayah.ayahNumber,
+        ornate: false,
+      });
+    }
   }
   return tokens;
 }

@@ -44,7 +44,7 @@ import {
   MUSHAF_PAGE_COUNT,
   getHizbStartPageIndex,
   getJuzStartPageIndex,
-  getSurahStartPageIndex,
+  getMushafPageStartVerse,
   type MushafPageContent,
 } from '../utils/mushaf';
 import { BottomSheet } from './BottomSheet';
@@ -58,6 +58,14 @@ export interface ReaderMenuSheetProps {
   onClose: () => void;
   page: MushafPageContent | null;
   isBookmarked: boolean;
+  /** Total pages in the active pagination (604 in standard mode; dynamic otherwise). */
+  pageCount: number;
+  /** True when the reader is in dynamic reflow mode (font size ≠ default). */
+  dynamicMode: boolean;
+  /** Active-pagination page index containing the given verse. */
+  resolveVersePageIndex: (surahNumber: number, ayahNumber: number) => number;
+  /** Active-pagination page index for the first verse of a standard 604-page Mushaf page. */
+  resolveMushafPageToActivePage: (mushafPageNumber: number) => number;
   /** Saves the bookmark on the page currently being read. */
   onSaveBookmark: () => void;
   /** Jumps to the saved bookmark (if any). */
@@ -205,6 +213,10 @@ export function ReaderMenuSheet({
   onClose,
   page,
   isBookmarked,
+  pageCount,
+  dynamicMode,
+  resolveVersePageIndex,
+  resolveMushafPageToActivePage,
   onSaveBookmark,
   onGoToBookmark,
   onJumpToPage,
@@ -333,8 +345,8 @@ export function ReaderMenuSheet({
       return;
     }
     setPageError(null);
-    jumpAndClose(value - 1);
-  }, [jumpAndClose, numeralStyle, pageInput]);
+    jumpAndClose(resolveMushafPageToActivePage(value));
+  }, [jumpAndClose, numeralStyle, pageInput, resolveMushafPageToActivePage]);
 
   const handlePageInputChange = useCallback((text: string) => {
     setPageInput(text);
@@ -344,16 +356,17 @@ export function ReaderMenuSheet({
   /* ---------------------------- Row renderers ----------------------------- */
   const renderSurahRow = useCallback(
     ({ item }: ListRenderItemInfo<Surah>) => {
-      const startPage = getSurahStartPageIndex(item.number) + 1;
+      const activeIndex = resolveVersePageIndex(item.number, 1);
+      const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(getSurahStartPageIndex(item.number))}
+          onPress={() => jumpAndClose(activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
           accessibilityRole="button"
           accessibilityLabel={`سورة ${item.name}، تبدأ من الصفحة ${formatNumber(
-            startPage,
+            activePage,
             numeralStyle,
           )}`}
         >
@@ -364,28 +377,38 @@ export function ReaderMenuSheet({
             </ThemedText>
             <ThemedText color="textMuted" numberOfLines={1} style={styles.rowHint}>
               {formatVerseCount(item.verseCount, numeralStyle)} • {item.revelationLabel} • صفحة{' '}
-              {formatNumber(startPage, numeralStyle)}
+              {formatNumber(activePage, numeralStyle)}
+              {dynamicMode ? ` من ${formatNumber(pageCount, numeralStyle)}` : ''}
             </ThemedText>
           </View>
           <Ionicons name="chevron-back" size={17} color={colors.textMuted} />
         </PressableScale>
       );
     },
-    [colors, jumpAndClose, numeralStyle],
+    [colors, dynamicMode, jumpAndClose, numeralStyle, pageCount, resolveVersePageIndex],
+  );
+
+  const resolveIndexStartPage = useCallback(
+    (standardPageIndex: number) => {
+      const startVerse = getMushafPageStartVerse(standardPageIndex);
+      return resolveVersePageIndex(startVerse.surahNumber, startVerse.ayahNumber);
+    },
+    [resolveVersePageIndex],
   );
 
   const renderHizbRow = useCallback(
     ({ item }: ListRenderItemInfo<number>) => {
-      const startPage = getHizbStartPageIndex(item) + 1;
+      const activeIndex = resolveIndexStartPage(getHizbStartPageIndex(item));
+      const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(getHizbStartPageIndex(item))}
+          onPress={() => jumpAndClose(activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
           accessibilityRole="button"
           accessibilityLabel={`الحزب ${formatNumber(item, numeralStyle)}، يبدأ من الصفحة ${formatNumber(
-            startPage,
+            activePage,
             numeralStyle,
           )}`}
         >
@@ -399,28 +422,29 @@ export function ReaderMenuSheet({
               الحزب {formatNumber(item, numeralStyle)}
             </ThemedText>
             <ThemedText color="textMuted" numberOfLines={1} style={styles.rowHint}>
-              يبدأ من الصفحة {formatNumber(startPage, numeralStyle)}
+              يبدأ من الصفحة {formatNumber(activePage, numeralStyle)}
             </ThemedText>
           </View>
           <Ionicons name="chevron-back" size={17} color={colors.textMuted} />
         </PressableScale>
       );
     },
-    [colors, jumpAndClose, numeralStyle],
+    [colors, jumpAndClose, numeralStyle, resolveIndexStartPage],
   );
 
   const renderJuzRow = useCallback(
     ({ item }: ListRenderItemInfo<number>) => {
-      const startPage = getJuzStartPageIndex(item) + 1;
+      const activeIndex = resolveIndexStartPage(getJuzStartPageIndex(item));
+      const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(getJuzStartPageIndex(item))}
+          onPress={() => jumpAndClose(activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
           accessibilityRole="button"
           accessibilityLabel={`الجزء ${formatNumber(item, numeralStyle)}، يبدأ من الصفحة ${formatNumber(
-            startPage,
+            activePage,
             numeralStyle,
           )}`}
         >
@@ -434,23 +458,26 @@ export function ReaderMenuSheet({
               الجزء {formatNumber(item, numeralStyle)}
             </ThemedText>
             <ThemedText color="textMuted" numberOfLines={1} style={styles.rowHint}>
-              يبدأ من الصفحة {formatNumber(startPage, numeralStyle)}
+              يبدأ من الصفحة {formatNumber(activePage, numeralStyle)}
             </ThemedText>
           </View>
           <Ionicons name="chevron-back" size={17} color={colors.textMuted} />
         </PressableScale>
       );
     },
-    [colors, jumpAndClose, numeralStyle],
+    [colors, jumpAndClose, numeralStyle, resolveIndexStartPage],
   );
 
   const currentPageNumber = page?.pageNumber ?? 1;
+  // Cell highlighted in the 1–604 grid: the standard Mushaf page that holds
+  // the first verse of the active dynamic page.
+  const currentStandardPage = page?.standardPageNumber ?? 1;
   const renderPageCell = useCallback(
     ({ item }: ListRenderItemInfo<number>) => {
-      const active = item === currentPageNumber;
+      const active = item === currentStandardPage;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(item - 1)}
+          onPress={() => jumpAndClose(resolveMushafPageToActivePage(item))}
           scaleTo={0.92}
           haptic="selection"
           style={[
@@ -463,7 +490,7 @@ export function ReaderMenuSheet({
           ]}
           accessibilityRole="button"
           accessibilityState={{ selected: active }}
-          accessibilityLabel={`الصفحة ${formatNumber(item, numeralStyle)}`}
+          accessibilityLabel={`صفحة المصحف ${formatNumber(item, numeralStyle)}`}
         >
           <ThemedText
             style={[
@@ -476,7 +503,14 @@ export function ReaderMenuSheet({
         </PressableScale>
       );
     },
-    [colors, currentPageNumber, jumpAndClose, numeralStyle, pageCellWidth],
+    [
+      colors,
+      currentStandardPage,
+      jumpAndClose,
+      numeralStyle,
+      pageCellWidth,
+      resolveMushafPageToActivePage,
+    ],
   );
 
   /* ------------------------------- Audio copy ----------------------------- */
@@ -526,8 +560,15 @@ export function ReaderMenuSheet({
         : 'تنتقل التلاوة تلقائيًا إلى السورة التالية.';
 
   /* ------------------------------ Bookmark -------------------------------- */
+  const bookmarkedSurahName =
+    bookmark != null
+      ? (surahs.find((item) => item.number === bookmark.surahNumber)?.name ?? '')
+      : '';
   const bookmarkHint = bookmark
-    ? `الانتقال إلى الصفحة ${formatNumber(bookmark.pageNumber, numeralStyle)}`
+    ? `الانتقال إلى ${bookmarkedSurahName ? `سورة ${bookmarkedSurahName} • ` : ''}الآية ${formatNumber(
+        bookmark.ayahNumber,
+        numeralStyle,
+      )}${dynamicMode ? ` • ص. مصحف ${formatNumber(bookmark.pageNumber, numeralStyle)}` : ''}`
     : 'لا توجد علامة محفوظة بعد';
 
   /* ------------------------------- Header --------------------------------- */
@@ -538,10 +579,18 @@ export function ReaderMenuSheet({
   if (view === 'surahs') {
     viewSubtitle = `${formatNumber(filteredSurahs.length, numeralStyle)} سورة`;
   } else if (view === 'pages') {
-    viewSubtitle = `من ${formatNumber(1, numeralStyle)} إلى ${formatNumber(
-      MUSHAF_PAGE_COUNT,
-      numeralStyle,
-    )}`;
+    viewSubtitle = dynamicMode
+      ? `المصحف القياسي: ${formatNumber(1, numeralStyle)}–${formatNumber(
+          MUSHAF_PAGE_COUNT,
+          numeralStyle,
+        )} • الحالي ${formatNumber(currentPageNumber, numeralStyle)} من ${formatNumber(
+          pageCount,
+          numeralStyle,
+        )}`
+      : `من ${formatNumber(1, numeralStyle)} إلى ${formatNumber(
+          MUSHAF_PAGE_COUNT,
+          numeralStyle,
+        )}`;
   } else if (view === 'hizbs') {
     viewSubtitle = `${formatNumber(60, numeralStyle)} حزبًا`;
   } else if (view === 'juzs') {
@@ -629,10 +678,20 @@ export function ReaderMenuSheet({
             <MenuRow
               icon="documents-outline"
               title="الصفحات"
-              hint={`فهرس الصفحات (${formatNumber(1, numeralStyle)}–${formatNumber(
-                MUSHAF_PAGE_COUNT,
-                numeralStyle,
-              )}) أو انتقال برقم الصفحة`}
+              hint={
+                dynamicMode
+                  ? `فهرس صفحات المصحف القياسي (${formatNumber(
+                      1,
+                      numeralStyle,
+                    )}–${formatNumber(
+                      MUSHAF_PAGE_COUNT,
+                      numeralStyle,
+                    )}) — يُحوَّل إلى وضع إعادة التدفّق (${formatNumber(pageCount, numeralStyle)} صفحة)`
+                  : `فهرس الصفحات (${formatNumber(1, numeralStyle)}–${formatNumber(
+                      MUSHAF_PAGE_COUNT,
+                      numeralStyle,
+                    )}) أو انتقال برقم الصفحة`
+              }
               onPress={() => setView('pages')}
               trailingIcon="chevron-back"
             />
@@ -826,8 +885,18 @@ export function ReaderMenuSheet({
                 </ThemedText>
               ) : (
                 <ThemedText color="textMuted" style={styles.pageHint}>
-                  يقبل الأرقام العربية أو الغربية، من {formatNumber(1, numeralStyle)} إلى{' '}
-                  {formatNumber(MUSHAF_PAGE_COUNT, numeralStyle)}.
+                  {dynamicMode
+                    ? `أدخل رقم صفحة من المصحف القياسي (${formatNumber(
+                        1,
+                        numeralStyle,
+                      )}–${formatNumber(
+                        MUSHAF_PAGE_COUNT,
+                        numeralStyle,
+                      )})؛ سيُنقل إلى الصفحة الحالية التي تحتوي أول آية منها. يمكنك أيضًا اختيارها من الشبكة.`
+                    : `يقبل الأرقام العربية أو الغربية، من ${formatNumber(
+                        1,
+                        numeralStyle,
+                      )} إلى ${formatNumber(MUSHAF_PAGE_COUNT, numeralStyle)}.`}
                 </ThemedText>
               )}
             </View>
@@ -1197,10 +1266,10 @@ export function ReaderMenuSheet({
             </View>
             <ThemedText color="textMuted" style={styles.settingsHint}>
               {fontAtDefault
-                ? 'النص مضبوط تلقائيًا ليملأ الصفحة دون فراغ.'
+                ? 'الوضع الافتراضي: مصحف المدينة ٦٠٤ صفحات، والنص مضبوط ليملأ كل صفحة دون فراغ.'
                 : fontZoomed
-                  ? 'التكبير يدوي مع تمرير الصفحة؛ اضغط «ملاءمة الصفحة» للعودة إلى الضبط التلقائي.'
-                  : 'التصغير يدوي؛ اضغط «ملاءمة الصفحة» للعودة إلى الضبط التلقائي.'}
+                  ? `إعادة تدفّق ديناميكي (${formatNumber(pageCount, numeralStyle)} صفحة): يُوزَّع النص ليملأ كل صفحة، والتكبير يفتح صفحات أكثر دون تمرير داخلي. اضغط «ملاءمة الصفحة» للعودة إلى مصحف ٦٠٤ صفحات.`
+                  : `إعادة تدفّق ديناميكي (${formatNumber(pageCount, numeralStyle)} صفحة): التصغير يجمع آيات إضافية في الصفحة دون فراغ سفلي. اضغط «ملاءمة الصفحة» للعودة إلى مصحف ٦٠٤ صفحات.`}
             </ThemedText>
           </ScrollView>
         ) : null}

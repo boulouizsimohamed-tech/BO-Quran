@@ -5,7 +5,7 @@ import {
   View,
   useWindowDimensions,
   type ListRenderItemInfo,
-  type ListViewToken,
+  type ViewToken,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -31,9 +31,14 @@ import { useSettings } from '../context/SettingsContext';
 import { QURAN_FONT_SIZE, fontFamily, layout, spacing, useTheme } from '../theme';
 import { clamp, formatNumber } from '../utils/format';
 import {
+  buildDynamicMushafPages,
+  findDynamicPageIndexForVerse,
+} from '../utils/dynamicPagination';
+import {
   MUSHAF_PAGE_COUNT,
   buildMushafPage,
-  getPageMeta,
+  getMushafPageStartVerse,
+  getPageIndexForVerse,
   resolveMushafPageIndex,
   type MushafPageContent,
 } from '../utils/mushaf';
@@ -61,18 +66,47 @@ interface PendingPosition {
   ayahNumber: number;
 }
 
+interface ReadingAnchor {
+  surahNumber: number;
+  ayahNumber: number;
+}
+
 /**
- * Full-screen traditional Madani Mushaf reader (604 pages).
+ * Resolves the zero-based page index containing a verse in the active
+ * pagination. Standard mode honors a saved Mushaf page hint when it still
+ * matches the verse; dynamic mode locates the verse by binary search.
+ */
+function resolveRoutePageIndex(
+  pages: readonly MushafPageContent[],
+  dynamic: boolean,
+  surahNumber: number,
+  ayahNumber: number,
+  preferredPageIndex?: number,
+): number {
+  if (pages.length === 0) return 0;
+  if (dynamic) return findDynamicPageIndexForVerse(pages, surahNumber, ayahNumber);
+  return clamp(
+    resolveMushafPageIndex(surahNumber, ayahNumber, preferredPageIndex),
+    0,
+    pages.length - 1,
+  );
+}
+
+/**
+ * Full-screen traditional Madani Mushaf reader.
  *
  *  - Clean, edge-to-edge page by default: the parchment fills the whole window
  *    and the thin double emerald/gold frame respects the safe areas only.
+ *  - At the default font size the exact 604-page Madani Mushaf is shown, with
+ *    every page auto-fitted to fill the frame.
+ *  - Any other font size switches to dynamic reflow pagination: smaller fonts
+ *    pull following ayahs forward (fewer pages), larger fonts split overflowing
+ *    ayahs onto new pages (more pages), and every page is filled top to bottom.
+ *  - Changing font size or rotating keeps the reader anchored to the verse
+ *    they were viewing; bookmarks always save (surah, ayah) and open the page
+ *    containing that verse in whichever pagination is active.
  *  - Tapping the page toggles the floating overlay: top bar (back, bookmark,
- *    audio, ☰ menu) and a bottom quick page bar (previous / next / page x of 604).
- *  - Every page is derived offline from the bundled Quran text + the 604-page
- *    mapping in `src/data/mushafMeta.ts`, including mid-page surah banners.
- *  - Text is fitted to fill ~92–96% of the inner frame with generous horizontal
- *    padding; A+ zooms (scrollable) and A− / Fit-to-Page restore the fit.
- *  - Bookmark saves the exact Mushaf page; reading position is remembered.
+ *    audio, ☰ menu) and a bottom quick page bar (previous / next / page X of Y).
  */
 export function ReadingScreen({
   surahNumber,
@@ -143,8 +177,8 @@ export function ReadingScreen({
   const palette = useMemo(() => getMushafPalette(isDark), [isDark]);
 
   /* ------------------------------- Pages ---------------------------------- */
-  // All 604 pages are derived from the bundled Quran text once per data load.
-  const pages = useMemo<MushafPageContent[]>(() => {
+  // Default size: the exact 604-page Madani Mushaf (derived once per data load).
+  const standardPages = useMemo<MushafPageContent[]>(() => {
     if (!data) return [];
     const list: MushafPageContent[] = [];
     for (let index = 0; index < MUSHAF_PAGE_COUNT; index += 1) {
@@ -154,14 +188,87 @@ export function ReadingScreen({
     return list;
   }, [data]);
 
+  // Any font size other than the default: dynamic reflow pagination, cached by
+  // (fontSize, innerWidth, innerHeight).
+  const dynamicActive = fontSize !== QURAN_FONT_SIZE.default;
+  const dynamicPages = useMemo<MushafPageContent[]>(() => {
+    if (!data || !dynamicActive) return [];
+    return buildDynamicMushafPages(data, {
+      fontSize,
+      width: geometry.innerWidth,
+      height: geometry.innerHeight,
+    });
+  }, [data, dynamicActive, fontSize, geometry.innerHeight, geometry.innerWidth]);
+
+  const pages = dynamicActive ? dynamicPages : standardPages;
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const pageCount = pages.length;
+  const paginationKey = dynamicActive
+    ? `dynamic:${fontSize}:${Math.round(geometry.innerWidth)}:${Math.round(geometry.innerHeight)}`
+    : 'mushaf';
+
+  const routeKey = `${surahNumber}:${startAyah}:${startPageIndex ?? ''}`;
   const targetPageIndex = useMemo(
-    () => resolveMushafPageIndex(surahNumber, startAyah, startPageIndex),
-    [startAyah, startPageIndex, surahNumber],
+    () => resolveRoutePageIndex(pages, dynamicActive, surahNumber, startAyah, startPageIndex),
+    [dynamicActive, pages, startAyah, startPageIndex, surahNumber],
   );
 
   const [currentPageIndex, setCurrentPageIndex] = useState(targetPageIndex);
   const currentPageIndexRef = useRef(currentPageIndex);
-  currentPageIndexRef.current = currentPageIndex;
+  const paginationKeyRef = useRef(paginationKey);
+  const previousRouteKeyRef = useRef(routeKey);
+
+  // The verse the reader is anchored to. Updated only when the reader
+  // navigates (swipe, jump, open, bookmark); changing font size or rotating
+  // keeps the same anchor and jumps to the page containing it.
+  const anchorRef = useRef<ReadingAnchor | null>(
+    pages[targetPageIndex]
+      ? {
+          surahNumber: pages[targetPageIndex].firstSurah.number,
+          ayahNumber: pages[targetPageIndex].firstAyah,
+        }
+      : null,
+  );
+
+  /* ---------------- Pagination change: preserve reading position ---------- */
+  const paginationChanged = paginationKeyRef.current !== paginationKey;
+  let activePageIndex = currentPageIndex;
+  if (paginationChanged) {
+    const anchor = anchorRef.current;
+    if (anchor && pages.length > 0) {
+      activePageIndex = dynamicActive
+        ? findDynamicPageIndexForVerse(pages, anchor.surahNumber, anchor.ayahNumber)
+        : clamp(getPageIndexForVerse(anchor.surahNumber, anchor.ayahNumber), 0, pages.length - 1);
+    } else {
+      activePageIndex = targetPageIndex;
+    }
+  }
+  activePageIndex = clamp(activePageIndex, 0, Math.max(0, pages.length - 1));
+  currentPageIndexRef.current = activePageIndex;
+  const currentPage = pages[activePageIndex] ?? pages[0] ?? null;
+
+  const resolveVersePageIndex = useCallback(
+    (targetSurah: number, targetAyah: number): number => {
+      const list = pagesRef.current;
+      if (list.length === 0) return 0;
+      if (dynamicActive) return findDynamicPageIndexForVerse(list, targetSurah, targetAyah);
+      return clamp(getPageIndexForVerse(targetSurah, targetAyah), 0, list.length - 1);
+    },
+    [dynamicActive],
+  );
+
+  const resolveMushafPageToActivePage = useCallback(
+    (mushafPageNumber: number): number => {
+      const safePage = clamp(Math.round(mushafPageNumber), 1, MUSHAF_PAGE_COUNT);
+      if (!dynamicActive) return safePage - 1;
+      const list = pagesRef.current;
+      if (list.length === 0) return 0;
+      const startVerse = getMushafPageStartVerse(safePage - 1);
+      return findDynamicPageIndexForVerse(list, startVerse.surahNumber, startVerse.ayahNumber);
+    },
+    [dynamicActive],
+  );
 
   /* ------------------------------ Overlays -------------------------------- */
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -204,26 +311,8 @@ export function ReadingScreen({
     [openModalSoon],
   );
 
-  const currentPage = pages[currentPageIndex] ?? pages[0] ?? null;
-  const fallbackMeta = getPageMeta(targetPageIndex);
-
-  // Saved bookmark resolves to its exact Mushaf page; old bookmarks saved with
-  // the previous per-surah pagination fall back to the verse's page.
-  const bookmarkedPageIndex = useMemo(() => {
-    if (!bookmark) return -1;
-    return resolveMushafPageIndex(
-      bookmark.surahNumber,
-      bookmark.ayahNumber,
-      bookmark.pageIndex,
-    );
-  }, [bookmark]);
-
-  const isCurrentPageBookmarked =
-    currentPage != null && currentPage.pageIndex === bookmarkedPageIndex;
-
   /* ------------------------------ Refs ------------------------------------ */
   const listRef = useRef<FlatList<MushafPageContent>>(null);
-  const previousTargetRef = useRef(targetPageIndex);
   const setLastReadRef = useRef(setLastRead);
   setLastReadRef.current = setLastRead;
 
@@ -294,15 +383,24 @@ export function ReadingScreen({
   /* --------------------------- Page navigation ---------------------------- */
   const jumpToPageIndex = useCallback(
     (targetIndex: number) => {
-      const index = clamp(Math.round(targetIndex), 0, MUSHAF_PAGE_COUNT - 1);
+      const list = pagesRef.current;
+      if (list.length === 0) return;
+      const index = clamp(Math.round(targetIndex), 0, list.length - 1);
       currentPageIndexRef.current = index;
       setCurrentPageIndex(index);
-      const list = listRef.current;
-      if (!list) return;
+      const page = list[index];
+      if (page) {
+        anchorRef.current = {
+          surahNumber: page.firstSurah.number,
+          ayahNumber: page.firstAyah,
+        };
+      }
+      const listInstance = listRef.current;
+      if (!listInstance) return;
       try {
-        list.scrollToIndex({ index, animated: false });
+        listInstance.scrollToIndex({ index, animated: false });
       } catch {
-        list.scrollToOffset({ offset: index * windowWidth, animated: false });
+        listInstance.scrollToOffset({ offset: index * windowWidth, animated: false });
       }
     },
     [windowWidth],
@@ -316,22 +414,52 @@ export function ReadingScreen({
     jumpToPageIndex(currentPageIndexRef.current + 1);
   }, [jumpToPageIndex]);
 
-  /* --------------------- Navigate when the route changes ------------------ */
+  /* ---------------- Initial positioning once the text is loaded ----------- */
+  const positionedRef = useRef(false);
   useEffect(() => {
-    if (previousTargetRef.current === targetPageIndex) return;
-    previousTargetRef.current = targetPageIndex;
+    if (pages.length === 0 || positionedRef.current) return;
+    positionedRef.current = true;
+    const page = pages[targetPageIndex];
+    if (page) {
+      anchorRef.current = {
+        surahNumber: page.firstSurah.number,
+        ayahNumber: page.firstAyah,
+      };
+    }
+    if (currentPageIndexRef.current !== targetPageIndex) {
+      jumpToPageIndex(targetPageIndex);
+    }
+  }, [jumpToPageIndex, pages, targetPageIndex]);
+
+  /* ---------------- Apply pagination changes (render -> effect) ----------- */
+  useEffect(() => {
+    if (paginationKeyRef.current === paginationKey) {
+      // Keep the ref aligned when nothing changed this render.
+      return;
+    }
+    paginationKeyRef.current = paginationKey;
+    const index = clamp(activePageIndex, 0, Math.max(0, pages.length - 1));
+    currentPageIndexRef.current = index;
+    setCurrentPageIndex(index);
     setOverlayVisible(false);
-    currentPageIndexRef.current = targetPageIndex;
-    setCurrentPageIndex(targetPageIndex);
-    const list = listRef.current;
-    if (list) {
-      try {
-        list.scrollToIndex({ index: targetPageIndex, animated: false });
-      } catch {
-        list.scrollToOffset({ offset: targetPageIndex * windowWidth, animated: false });
+    if (!anchorRef.current) {
+      const page = pages[index];
+      if (page) {
+        anchorRef.current = {
+          surahNumber: page.firstSurah.number,
+          ayahNumber: page.firstAyah,
+        };
       }
     }
-  }, [targetPageIndex, windowWidth]);
+  }, [activePageIndex, pages, paginationKey]);
+
+  /* --------------------- Navigate when the route changes ------------------ */
+  useEffect(() => {
+    if (previousRouteKeyRef.current === routeKey) return;
+    previousRouteKeyRef.current = routeKey;
+    setOverlayVisible(false);
+    jumpToPageIndex(targetPageIndex);
+  }, [jumpToPageIndex, routeKey, targetPageIndex]);
 
   /* ------------------------------ Viewability ----------------------------- */
   const viewabilityConfig = useRef({
@@ -340,23 +468,31 @@ export function ReadingScreen({
   }).current;
 
   const handleViewableItemsChanged = useRef(
-    (info: { viewableItems: ListViewToken[] }) => {
+    (info: { viewableItems: ViewToken[] }) => {
+      const list = pagesRef.current;
       let bestIndex: number | null = null;
       for (const token of info.viewableItems) {
         if (!token.isViewable || token.index == null) continue;
-        if (token.index < 0 || token.index >= MUSHAF_PAGE_COUNT) continue;
+        if (token.index < 0 || token.index >= list.length) continue;
         if (bestIndex == null || token.index < bestIndex) bestIndex = token.index;
       }
       if (bestIndex == null || bestIndex === currentPageIndexRef.current) return;
       currentPageIndexRef.current = bestIndex;
       setCurrentPageIndex(bestIndex);
+      const page = list[bestIndex];
+      if (page) {
+        anchorRef.current = {
+          surahNumber: page.firstSurah.number,
+          ayahNumber: page.firstAyah,
+        };
+      }
     },
   ).current;
 
   /* ------------------------------ FlatList -------------------------------- */
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number }) => {
-      const target = clamp(info.index, 0, MUSHAF_PAGE_COUNT - 1);
+      const target = clamp(info.index, 0, Math.max(0, pagesRef.current.length - 1));
       listRef.current?.scrollToOffset({
         offset: target * windowWidth,
         animated: false,
@@ -380,29 +516,52 @@ export function ReadingScreen({
   );
 
   /* ------------------------------ Bookmark -------------------------------- */
+  // In the active pagination, the page containing the saved verse.
+  const bookmarkedPageIndex = useMemo(() => {
+    if (!bookmark || pages.length === 0) return -1;
+    if (dynamicActive) {
+      return findDynamicPageIndexForVerse(pages, bookmark.surahNumber, bookmark.ayahNumber);
+    }
+    return clamp(
+      resolveMushafPageIndex(bookmark.surahNumber, bookmark.ayahNumber, bookmark.pageIndex),
+      0,
+      pages.length - 1,
+    );
+  }, [bookmark, dynamicActive, pages]);
+
+  const isCurrentPageBookmarked =
+    currentPage != null && activePageIndex === bookmarkedPageIndex;
+
+  // Bookmarks always persist the exact (surah, ayah) plus the standard 604-page
+  // Mushaf page as a fallback for older builds / non-reflow layouts.
+  const buildBookmarkInput = useCallback(() => {
+    if (!currentPage) return null;
+    const standardPageNumber =
+      currentPage.standardPageNumber ??
+      getPageIndexForVerse(currentPage.firstSurah.number, currentPage.firstAyah) + 1;
+    const pageIndex = clamp(standardPageNumber - 1, 0, MUSHAF_PAGE_COUNT - 1);
+    return {
+      surahNumber: currentPage.firstSurah.number,
+      ayahNumber: currentPage.firstAyah,
+      pageIndex,
+      pageNumber: pageIndex + 1,
+    };
+  }, [currentPage]);
+
   const handleBookmarkPress = useCallback(() => {
     if (!currentPage) return;
     if (isCurrentPageBookmarked) {
       clearBookmark();
       return;
     }
-    setBookmark({
-      surahNumber: currentPage.firstSurah.number,
-      ayahNumber: currentPage.firstAyah,
-      pageIndex: currentPage.pageIndex,
-      pageNumber: currentPage.pageNumber,
-    });
-  }, [clearBookmark, currentPage, isCurrentPageBookmarked, setBookmark]);
+    const input = buildBookmarkInput();
+    if (input) setBookmark(input);
+  }, [buildBookmarkInput, clearBookmark, currentPage, isCurrentPageBookmarked, setBookmark]);
 
   const handleSaveBookmark = useCallback(() => {
-    if (!currentPage) return;
-    setBookmark({
-      surahNumber: currentPage.firstSurah.number,
-      ayahNumber: currentPage.firstAyah,
-      pageIndex: currentPage.pageIndex,
-      pageNumber: currentPage.pageNumber,
-    });
-  }, [currentPage, setBookmark]);
+    const input = buildBookmarkInput();
+    if (input) setBookmark(input);
+  }, [buildBookmarkInput, setBookmark]);
 
   const handleGoToBookmark = useCallback(() => {
     if (bookmarkedPageIndex < 0) return;
@@ -478,8 +637,9 @@ export function ReadingScreen({
     );
   }
 
-  const displayMeta = currentPage ?? fallbackMeta;
-  const pageSurahNames = currentPage.surahNames;
+  const displayMeta = currentPage;
+  const pageSurahNames =
+    currentPage.mode === 'dynamic' ? [currentPage.firstSurah.name] : currentPage.surahNames;
   let pageTitle = 'المصحف الشريف';
   if (pageSurahNames.length === 1) {
     pageTitle = `سورة ${pageSurahNames[0]}`;
@@ -490,10 +650,12 @@ export function ReadingScreen({
     displayMeta.hizb,
     numeralStyle,
   )}`;
+  const standardMushafPage =
+    currentPage.standardPageNumber ??
+    getPageIndexForVerse(currentPage.firstSurah.number, currentPage.firstAyah) + 1;
 
-  const canGoPrevious = currentPageIndex > 0;
-  const canGoNext = currentPageIndex < MUSHAF_PAGE_COUNT - 1;
-  const zoomed = fontSize / QURAN_FONT_SIZE.default > 1.001;
+  const canGoPrevious = activePageIndex > 0;
+  const canGoNext = activePageIndex < pageCount - 1;
 
   const miniPlayerVisible = audio.currentSurahNumber != null && audio.status !== 'idle';
   const quickBarBottom =
@@ -507,7 +669,7 @@ export function ReadingScreen({
   return (
     <View style={[styles.root, { backgroundColor: palette.pageBg }]}>
       <FlatList
-        key={`${Math.round(windowWidth)}x${Math.round(pageHeight)}`}
+        key={`${paginationKey}:${Math.round(windowWidth)}x${Math.round(pageHeight)}`}
         ref={listRef}
         data={pages}
         horizontal
@@ -517,7 +679,7 @@ export function ReadingScreen({
         keyExtractor={keyExtractor}
         renderItem={renderPage}
         getItemLayout={getItemLayout}
-        initialScrollIndex={clamp(currentPageIndex, 0, pages.length - 1)}
+        initialScrollIndex={activePageIndex}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onViewableItemsChanged={handleViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}
@@ -562,6 +724,9 @@ export function ReadingScreen({
               </ThemedText>
               <ThemedText color="textMuted" numberOfLines={1} style={styles.topBarMeta}>
                 {metaLine}
+                {dynamicActive
+                  ? ` • ص. مصحف ${formatNumber(standardMushafPage, numeralStyle)}`
+                  : ''}
               </ThemedText>
             </View>
 
@@ -680,15 +845,22 @@ export function ReadingScreen({
                 accessibilityLabel={`الصفحة ${formatNumber(
                   currentPage.pageNumber,
                   numeralStyle,
-                )} من ${formatNumber(MUSHAF_PAGE_COUNT, numeralStyle)}`}
+                )} من ${formatNumber(pageCount, numeralStyle)}${
+                  dynamicActive
+                    ? ` — صفحة المصحف القياسي ${formatNumber(
+                        standardMushafPage,
+                        numeralStyle,
+                      )}`
+                    : ''
+                }`}
               >
                 <ThemedText color="textSecondary" style={styles.quickBarText}>
                   الصفحة {formatNumber(currentPage.pageNumber, numeralStyle)} من{' '}
-                  {formatNumber(MUSHAF_PAGE_COUNT, numeralStyle)}
+                  {formatNumber(pageCount, numeralStyle)}
                 </ThemedText>
-                {zoomed ? (
-                  <ThemedText color="gold" style={styles.zoomHint}>
-                    تكبير نشط
+                {dynamicActive ? (
+                  <ThemedText color="gold" style={styles.quickBarSubText}>
+                    ص. مصحف {formatNumber(standardMushafPage, numeralStyle)} • إعادة تدفّق
                   </ThemedText>
                 ) : null}
               </View>
@@ -718,6 +890,10 @@ export function ReadingScreen({
         visible={menuVisible}
         onClose={closeMenu}
         page={currentPage}
+        pageCount={pageCount}
+        dynamicMode={dynamicActive}
+        resolveVersePageIndex={resolveVersePageIndex}
+        resolveMushafPageToActivePage={resolveMushafPageToActivePage}
         isBookmarked={isCurrentPageBookmarked}
         onSaveBookmark={handleSaveBookmark}
         onGoToBookmark={handleGoToBookmark}
@@ -837,6 +1013,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     minWidth: 128,
+    flexShrink: 1,
   },
   quickBarText: {
     fontFamily: fontFamily.semibold,
@@ -844,7 +1021,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     writingDirection: 'rtl',
   },
-  zoomHint: {
+  quickBarSubText: {
     fontFamily: fontFamily.semibold,
     fontSize: 9,
     lineHeight: 13,

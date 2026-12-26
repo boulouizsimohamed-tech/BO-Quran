@@ -38,6 +38,16 @@ const FALLBACK_ERROR = 'تعذّر تحميل التفسير. تأكد من ات
 const OFFLINE_HINT =
   'يتطلب تحميل التفسير اتصالاً بالإنترنت لأول مرة، ثم تُحفظ الصفحات التي فتحتها لتقرأها دون اتصال.';
 
+/** Identifies the exact page contents shown (pagination mode + verse range). */
+function getPageIdentity(page: MushafPageContent | null): string | null {
+  if (!page) return null;
+  const lastSegment = page.segments[page.segments.length - 1];
+  const lastSlice = lastSegment?.ayahs[lastSegment.ayahs.length - 1];
+  const lastSurah = lastSegment?.surah.number ?? page.firstSurah.number;
+  const lastAyah = lastSlice?.ayahNumber ?? page.firstAyah;
+  return `${page.mode ?? 'mushaf'}:${page.pageNumber}:${page.firstSurah.number}:${page.firstAyah}:${lastSurah}:${lastAyah}`;
+}
+
 /**
  * Full-screen Tafsir Al-Muyassar reader for the current Mushaf page.
  *
@@ -57,26 +67,27 @@ export function TafsirModal({ visible, onClose, page }: TafsirModalProps) {
   const [entries, setEntries] = useState<TafsirEntry[]>([]);
   const [fromCache, setFromCache] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [resultPageNumber, setResultPageNumber] = useState<number | null>(null);
-  const [errorPageNumber, setErrorPageNumber] = useState<number | null>(null);
+  const [resultKey, setResultKey] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
   const loadForPage = useCallback((target: MushafPageContent) => {
     const requestId = requestIdRef.current + 1;
+    const targetKey = getPageIdentity(target);
     requestIdRef.current = requestId;
     setStatus('loading');
     setErrorMessage(null);
     setEntries([]);
     setFromCache(false);
-    setResultPageNumber(null);
-    setErrorPageNumber(null);
+    setResultKey(null);
+    setErrorKey(null);
 
     getPageTafsir(target)
       .then((result) => {
         if (requestIdRef.current !== requestId) return;
         setEntries(result.entries);
         setFromCache(result.fromCache);
-        setResultPageNumber(target.pageNumber);
+        setResultKey(targetKey);
         setStatus('success');
       })
       .catch((error: unknown) => {
@@ -85,10 +96,12 @@ export function TafsirModal({ visible, onClose, page }: TafsirModalProps) {
         setEntries([]);
         setFromCache(false);
         setErrorMessage(message);
-        setErrorPageNumber(target.pageNumber);
+        setErrorKey(targetKey);
         setStatus('error');
       });
   }, []);
+
+  const pageIdentity = getPageIdentity(page);
 
   useEffect(() => {
     if (!visible) {
@@ -100,9 +113,9 @@ export function TafsirModal({ visible, onClose, page }: TafsirModalProps) {
       requestIdRef.current += 1;
       setEntries([]);
       setFromCache(false);
-      setResultPageNumber(null);
+      setResultKey(null);
       setErrorMessage('لا تتوفر صفحة لعرض تفسيرها.');
-      setErrorPageNumber(null);
+      setErrorKey(null);
       setStatus('error');
       return;
     }
@@ -125,22 +138,22 @@ export function TafsirModal({ visible, onClose, page }: TafsirModalProps) {
   const ayahFontSize = landscape ? 20 : 22;
   const ayahLineHeight = Math.round(ayahFontSize * 2.05);
 
-  const pageNumber = page?.pageNumber ?? null;
-  const showSuccess =
-    status === 'success' && pageNumber != null && resultPageNumber === pageNumber;
+  const showSuccess = status === 'success' && pageIdentity != null && resultKey === pageIdentity;
   const showError =
     status === 'error' &&
-    (pageNumber == null
-      ? errorPageNumber == null
-      : errorPageNumber === pageNumber);
+    (pageIdentity == null ? errorKey == null : errorKey === pageIdentity);
 
   const surahNames = page?.surahNames.join(' • ') ?? '';
+  const standardPageNote =
+    page?.mode === 'dynamic' && page.standardPageNumber != null
+      ? ` • ص. مصحف ${formatNumber(page.standardPageNumber, numeralStyle)}`
+      : '';
   const subtitle =
     page != null
       ? `${surahNames ? `سورة ${surahNames} • ` : ''}الصفحة ${formatNumber(
           page.pageNumber,
           numeralStyle,
-        )}`
+        )}${standardPageNote}`
       : TAFSIR_SOURCE_LABEL;
 
   const renderEntry = useCallback(
@@ -330,7 +343,7 @@ export function TafsirModal({ visible, onClose, page }: TafsirModalProps) {
         {/* Body */}
         {showSuccess ? (
           <FlatList
-            key={`tafsir-${pageNumber ?? 0}`}
+            key={`tafsir-${pageIdentity ?? 'none'}`}
             data={entries}
             keyExtractor={keyExtractor}
             renderItem={renderEntry}

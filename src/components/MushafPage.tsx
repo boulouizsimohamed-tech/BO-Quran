@@ -123,7 +123,8 @@ export interface MushafPageItemProps {
  *  - continuous justified Uthmani text with golden verse markers, auto-fitted
  *    to fill ~92–96% of the inner frame without leaving a bottom gap
  *  - centered page number tucked at the very bottom inside the frame
- *  - A+ zooms the text (scrollable) and A− shrinks it
+ *  - standard 604-page Madani pages are auto-fitted; dynamic reflow pages use
+ *    their precomputed font size and tuned line height
  */
 export const MushafPageItem = memo(function MushafPageItem({
   page,
@@ -140,49 +141,99 @@ export const MushafPageItem = memo(function MushafPageItem({
 }: MushafPageItemProps) {
   const contentWidth = geometry.innerWidth;
   const contentHeight = geometry.innerHeight;
+  const dynamicMode = page?.mode === 'dynamic';
 
   const fit = useMemo(() => {
-    if (!page) {
-      return { fontSize: 18, lineHeight: 18 * 2.02, estimatedHeight: 0, lineCount: 0 };
+    if (!page || page.mode === 'dynamic') {
+      return { fontSize, lineHeight: fontSize * 2.02, estimatedHeight: 0, lineCount: 0 };
     }
     return fitMushafPage(page, contentWidth, contentHeight);
-  }, [contentHeight, contentWidth, page]);
+  }, [contentHeight, contentWidth, fontSize, page]);
 
   const zoomFactor = fontSize / QURAN_FONT_SIZE.default;
-  const zoomed = zoomFactor > 1.001;
-  const autoFit = Math.abs(zoomFactor - 1) <= 0.001;
+  // Standard mode is only used at the default size (fit-to-page); any other
+  // font size switches the reader to dynamic reflow pagination.
+  const zoomed = !dynamicMode && zoomFactor > 1.001;
+  const autoFit = !dynamicMode && Math.abs(zoomFactor - 1) <= 0.001;
 
   const [scale, setScale] = useState(1);
   const scaleRef = useRef(1);
+  const [dynamicLineScale, setDynamicLineScale] = useState(1);
+  const dynamicScaleRef = useRef(1);
   const [overflowing, setOverflowing] = useState(false);
   const attemptsRef = useRef(0);
   const lastGoodScaleRef = useRef<number | null>(null);
   const grewLastRef = useRef(false);
 
-  const fitKey = `${pageIndex}:${Math.round(contentWidth)}:${Math.round(contentHeight)}:${fontSize}:${numeralStyle}`;
+  const dynamicLineHeight = dynamicMode ? page?.lineHeight : undefined;
+  const fitKey = `${page?.mode ?? 'mushaf'}:${pageIndex}:${Math.round(contentWidth)}:${Math.round(
+    contentHeight,
+  )}:${fontSize}:${numeralStyle}:${dynamicLineHeight ?? ''}`;
   useEffect(() => {
     attemptsRef.current = 0;
     scaleRef.current = 1;
+    dynamicScaleRef.current = 1;
     lastGoodScaleRef.current = null;
     grewLastRef.current = false;
     setScale(1);
+    setDynamicLineScale(1);
     setOverflowing(false);
   }, [fitKey]);
 
-  const baseFont = fit.fontSize;
-  const displayedFont = baseFont * zoomFactor * (zoomed ? 1 : scale);
+  const baseFont = dynamicMode ? fontSize : fit.fontSize;
+  const displayedFont = dynamicMode ? fontSize : baseFont * zoomFactor * (zoomed ? 1 : scale);
 
   const bannerMetrics = useMemo(() => getBannerMetrics(displayedFont), [displayedFont]);
   const bismillahMetrics = useMemo(() => getBismillahMetrics(displayedFont), [displayedFont]);
   const segmentGap = useMemo(() => getSegmentGap(displayedFont), [displayedFont]);
-  const { lineHeight } = useMemo(() => getTextMetrics(displayedFont), [displayedFont]);
+  const { lineHeight } = useMemo(() => {
+    if (dynamicMode) {
+      return {
+        lineHeight:
+          (page?.lineHeight ?? getTextMetrics(displayedFont).lineHeight) * dynamicLineScale,
+      };
+    }
+    return getTextMetrics(displayedFont);
+  }, [displayedFont, dynamicLineScale, dynamicMode, page?.lineHeight]);
 
   const applyMeasuredHeight = useCallback(
     (height: number) => {
       const over = height > contentHeight + 1.5;
       setOverflowing((previous) => (previous === over ? previous : over));
-      if (zoomed || attemptsRef.current >= 8) return;
       if (height <= 0) return;
+
+      // Dynamic pages are paginated for a specific font size. Gently fine-tune
+      // only the line height inside a tight natural cap to close any remaining
+      // 2–8% gap, and always shrink back if the last line would clip.
+      if (dynamicMode) {
+        if (attemptsRef.current >= 4) return;
+        const current = dynamicScaleRef.current;
+        const maxScale = 1.07;
+        const minScale = 0.9;
+        let next = current;
+        if (height > contentHeight - 2) {
+          const ratio = Math.sqrt(
+            Math.max(0.5, (contentHeight - 3) / Math.max(1, height)),
+          );
+          next = clamp(current * Math.min(0.985, ratio), minScale, 1);
+        } else if (height < contentHeight * 0.935 && current < maxScale) {
+          const ratio = (contentHeight * 0.96) / height;
+          next = clamp(current * Math.min(1.05, ratio), minScale, maxScale);
+        } else {
+          attemptsRef.current = 99;
+          return;
+        }
+        if (Math.abs(next - current) <= 0.003) {
+          attemptsRef.current = 99;
+          return;
+        }
+        attemptsRef.current += 1;
+        dynamicScaleRef.current = next;
+        setDynamicLineScale(next);
+        return;
+      }
+
+      if (zoomed || attemptsRef.current >= 8) return;
 
       const current = scaleRef.current;
       let next = current;
@@ -214,7 +265,7 @@ export const MushafPageItem = memo(function MushafPageItem({
         setScale(next);
       }
     },
-    [autoFit, contentHeight, zoomed],
+    [autoFit, contentHeight, dynamicMode, zoomed],
   );
 
   const handleTextLayout = useCallback(
@@ -229,7 +280,11 @@ export const MushafPageItem = memo(function MushafPageItem({
       const tokens = buildSegmentTokens(segment);
       const children: React.ReactNode[] = [];
       tokens.forEach((token, tokenIndex) => {
-        if (tokenIndex > 0) children.push(' ');
+        if (tokenIndex > 0) {
+          // Dynamic pages measure the last word glued to its ayah marker as a
+          // single unbreakable chunk, so keep that pair on one line.
+          children.push(dynamicMode && token.kind === 'marker' ? '\u00A0' : ' ');
+        }
         if (token.kind === 'marker') {
           children.push(
             <Text
@@ -361,6 +416,7 @@ export const MushafPageItem = memo(function MushafPageItem({
       bannerMetrics,
       bismillahText,
       displayedFont,
+      dynamicMode,
       lineHeight,
       numeralStyle,
       palette,
@@ -386,10 +442,13 @@ export const MushafPageItem = memo(function MushafPageItem({
     );
   }
 
+  // Dynamic pages show the first surah on the page; the standard Mushaf keeps
+  // every surah name present on the printed page.
+  const pageSurahLabel = page.mode === 'dynamic' ? [page.firstSurah.name] : page.surahNames;
   const metaSurahLabel =
-    page.surahNames.length === 1
-      ? `سورة ${page.surahNames[0]}`
-      : page.surahNames.map((name) => `سورة ${name}`).join(' • ');
+    pageSurahLabel.length === 1
+      ? `سورة ${pageSurahLabel[0]}`
+      : pageSurahLabel.map((name) => `سورة ${name}`).join(' • ');
   const metaInfoLabel = `الجزء ${formatNumber(page.juz, numeralStyle)} • الحزب ${formatNumber(
     page.hizb,
     numeralStyle,
@@ -474,7 +533,17 @@ export const MushafPageItem = memo(function MushafPageItem({
                 android_disableSound
                 style={styles.pageTapArea}
               >
-                <View onLayout={handleTextLayout}>
+                <View
+                  onLayout={handleTextLayout}
+                  style={
+                    dynamicMode
+                      ? {
+                          paddingTop: page.contentPadTop ?? 0,
+                          paddingBottom: page.contentPadBottom ?? 0,
+                        }
+                      : undefined
+                  }
+                >
                   {page.segments.map((segment, segmentIndex) =>
                     renderSegment(segment, segmentIndex, page.segments.length),
                   )}

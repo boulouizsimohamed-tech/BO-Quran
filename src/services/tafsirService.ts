@@ -61,9 +61,9 @@ function isCachedPageTafsir(value: unknown): value is CachedPageTafsir {
 /*  Local cache (visited pages only)                                          */
 /* -------------------------------------------------------------------------- */
 
-async function readCachedPage(pageNumber: number): Promise<TafsirEntry[] | null> {
+async function readCachedPage(cacheKey: string): Promise<TafsirEntry[] | null> {
   try {
-    const raw = await AsyncStorage.getItem(`${TAFSIR_PAGE_KEY_PREFIX}${pageNumber}`);
+    const raw = await AsyncStorage.getItem(cacheKey);
     if (raw == null) return null;
     const parsed: unknown = JSON.parse(raw);
     return isCachedPageTafsir(parsed) ? parsed.entries : null;
@@ -73,13 +73,28 @@ async function readCachedPage(pageNumber: number): Promise<TafsirEntry[] | null>
   }
 }
 
-async function writeCachedPage(pageNumber: number, entries: TafsirEntry[]): Promise<void> {
+async function writeCachedPage(cacheKey: string, entries: TafsirEntry[]): Promise<void> {
   const payload: CachedPageTafsir = { entries, savedAt: Date.now() };
   try {
-    await AsyncStorage.setItem(`${TAFSIR_PAGE_KEY_PREFIX}${pageNumber}`, JSON.stringify(payload));
+    await AsyncStorage.setItem(cacheKey, JSON.stringify(payload));
   } catch (error) {
     console.warn('[tafsirService] Failed to cache tafsir page', error);
   }
+}
+
+/**
+ * Standard 604-page Mushaf pages keep their historical cache key; dynamic
+ * reflow pages are keyed by the exact range of ayahs they display so two
+ * different font sizes never share cached tafsir by page number.
+ */
+function getTafsirCacheKey(page: MushafPageContent): string {
+  if (page.mode !== 'dynamic') return `${TAFSIR_PAGE_KEY_PREFIX}${page.pageNumber}`;
+  const lastSegment = page.segments[page.segments.length - 1];
+  const lastSlice = lastSegment?.ayahs[lastSegment.ayahs.length - 1];
+  const lastSurahNumber = lastSegment?.surah.number ?? page.firstSurah.number;
+  const lastAyahNumber = lastSlice?.ayahNumber ?? page.firstAyah;
+  const ayahCount = page.segments.reduce((total, segment) => total + segment.ayahs.length, 0);
+  return `${TAFSIR_PAGE_KEY_PREFIX}dyn:${page.firstSurah.number}:${page.firstAyah}:${lastSurahNumber}:${lastAyahNumber}:${ayahCount}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -130,7 +145,8 @@ async function fetchSurahTafsir(surahNumber: number): Promise<Map<number, string
  * keeps working after the first successful fetch.
  */
 export async function getPageTafsir(page: MushafPageContent): Promise<PageTafsirResult> {
-  const cached = await readCachedPage(page.pageNumber);
+  const cacheKey = getTafsirCacheKey(page);
+  const cached = await readCachedPage(cacheKey);
   if (cached && cached.length > 0) {
     return { entries: cached, fromCache: true };
   }
@@ -154,14 +170,14 @@ export async function getPageTafsir(page: MushafPageContent): Promise<PageTafsir
           surahNumber: segment.surah.number,
           surahName: segment.surah.name,
           ayahNumber: ayah.ayahNumber,
-          ayahText: ayah.text,
+          ayahText: ayah.fullText ?? ayah.text,
           tafsir: byAyah?.get(ayah.ayahNumber) ?? 'لم يرد نصٌّ للتفسير لهذه الآية.',
         });
       }
     }
 
     if (entries.length === 0) throw new Error('Empty tafsir result');
-    void writeCachedPage(page.pageNumber, entries);
+    void writeCachedPage(cacheKey, entries);
     return { entries, fromCache: false };
   } catch (error) {
     console.warn('[tafsirService] Failed to load tafsir', error);

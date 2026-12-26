@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
@@ -173,6 +174,7 @@ function DedicationBox() {
 
 function AboutCard() {
   const { colors, isDark } = useTheme();
+  const appVersion = Constants.expoConfig?.version ?? '1.0.1';
 
   const handleOpenGithub = useCallback(() => {
     void Linking.openURL(GITHUB_URL).catch((error: unknown) => {
@@ -243,7 +245,7 @@ function AboutCard() {
 
       <View style={styles.aboutFooter}>
         <ThemedText color="textMuted" align="center" style={styles.versionText}>
-          BO Quran • v1.0.0
+          BO Quran • v{appVersion}
         </ThemedText>
       </View>
     </AnimatedSurface>
