@@ -1,12 +1,6 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
-import Animated, {
-  Easing,
-  SlideInLeft,
-  SlideOutLeft,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, SlideInLeft, SlideOutLeft } from 'react-native-reanimated';
 import { FullPlayerModal } from '../components/FullPlayerModal';
 import { MiniPlayer } from '../components/MiniPlayer';
 import { ReciterSheet } from '../components/ReciterSheet';
@@ -39,7 +33,6 @@ export function AppNavigator() {
   const [reciterSheetOpen, setReciterSheetOpen] = useState(false);
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
 
-  const chromeHidden = useSharedValue(0);
   const sessionCounterRef = useRef(0);
 
   const { currentSurahNumber, next, previous } = useAudioState();
@@ -47,28 +40,28 @@ export function AppNavigator() {
   /* ------------------------------ Navigation ---------------------------- */
   const goHome = useCallback(() => {
     setRoute((current) => (current.name === 'home' ? current : { name: 'home' }));
-    // Mini player + header should be visible again on the home screen.
-    chromeHidden.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.quad) });
-  }, [chromeHidden]);
+  }, []);
 
   const openSurah = useCallback(
-    (surahNumber: number, startAyah = 1) => {
+    (surahNumber: number, startAyah = 1, startPageIndex?: number) => {
       sessionCounterRef.current += 1;
-      chromeHidden.value = 0;
       setRoute({
         name: 'reading',
         surahNumber,
         startAyah: Math.max(1, Math.round(startAyah)),
+        startPageIndex:
+          startPageIndex != null && Number.isFinite(startPageIndex)
+            ? Math.max(0, Math.round(startPageIndex))
+            : undefined,
         sessionId: sessionCounterRef.current,
       });
     },
-    [chromeHidden],
+    [],
   );
 
   const openSettings = useCallback(() => {
-    chromeHidden.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.quad) });
     setRoute((current) => (current.name === 'settings' ? current : { name: 'settings' }));
-  }, [chromeHidden]);
+  }, []);
 
   /* --------------------- Follow audio to the next surah ----------------- */
   const previousAudioSurahRef = useRef<number | null>(currentSurahNumber);
@@ -92,7 +85,7 @@ export function AppNavigator() {
       if (current.name !== 'reading' || current.surahNumber !== previousSurah) {
         return current;
       }
-      return { ...current, surahNumber: currentSurahNumber, startAyah: 1 };
+      return { ...current, surahNumber: currentSurahNumber, startAyah: 1, startPageIndex: undefined };
     });
   }, [currentSurahNumber]);
 
@@ -141,8 +134,8 @@ export function AppNavigator() {
           <MemoizedReadingScreen
             surahNumber={route.surahNumber}
             startAyah={route.startAyah}
+            startPageIndex={route.startPageIndex}
             onBack={goHome}
-            chromeHidden={chromeHidden}
           />
         </Animated.View>
       ) : null}
@@ -158,12 +151,7 @@ export function AppNavigator() {
         </Animated.View>
       ) : null}
 
-      <MiniPlayer
-        chromeHidden={chromeHidden}
-        onOpen={openFullPlayer}
-        onNext={next}
-        onPrevious={previous}
-      />
+      <MiniPlayer onOpen={openFullPlayer} onNext={next} onPrevious={previous} />
 
       <FullPlayerModal
         visible={fullPlayerOpen}

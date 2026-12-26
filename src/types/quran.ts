@@ -36,3 +36,20 @@ export interface LastRead {
   /** Epoch milliseconds of the last update. */
   updatedAt: number;
 }
+
+/** User-supplied fields when saving the bookmark ribbon. */
+export interface ReadingBookmarkInput {
+  surahNumber: number;
+  /** Anchor (first) verse of the bookmarked page. */
+  ayahNumber: number;
+  /** Zero-based page index inside the surah's current pagination. */
+  pageIndex: number;
+  /** Human-facing page number at the time the bookmark was saved. */
+  pageNumber: number;
+}
+
+/** A single persisted bookmark marking an exact Mushaf page and verse. */
+export interface ReadingBookmark extends ReadingBookmarkInput {
+  /** Epoch milliseconds of the last update. */
+  updatedAt: number;
+}

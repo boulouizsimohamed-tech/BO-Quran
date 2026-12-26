@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -208,9 +209,14 @@ function AboutCard() {
 
         <View style={styles.creditRow}>
           <Ionicons name="code-slash-outline" size={13} color={colors.accent} />
-          <ThemedText color="textSecondary" align="center" style={styles.creditText}>
-            تم التطوير بواسطة: Mohamed Boulouiz (محمد بولويز)
-          </ThemedText>
+          <View style={styles.creditTextWrap}>
+            <ThemedText color="textMuted" style={styles.creditLabel}>
+              تم التطوير بواسطة:
+            </ThemedText>
+            <ThemedText color="textSecondary" style={styles.creditName}>
+              Mohamed Boulouiz (محمد بولويز)
+            </ThemedText>
+          </View>
         </View>
 
         <PressableScale
@@ -237,7 +243,7 @@ function AboutCard() {
 
       <View style={styles.aboutFooter}>
         <ThemedText color="textMuted" align="center" style={styles.versionText}>
-          BO Quran • الإصدار ١٫٠٫٠
+          BO Quran • v1.0.0
         </ThemedText>
       </View>
     </AnimatedSurface>
@@ -263,6 +269,7 @@ const THEME_OPTIONS: ReadonlyArray<{
  */
 export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, mode, setThemeMode, progress } = useTheme();
   const {
     fontSize,
@@ -281,9 +288,21 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   }));
 
   const previewFontSize = Math.min(fontSize, 34);
+  const compactLandscape = windowWidth > windowHeight;
+  const scrollBottomPadding =
+    insets.bottom +
+    layout.miniPlayerOffset +
+    (compactLandscape ? layout.miniPlayerCompactHeight : layout.miniPlayerHeight) +
+    36;
 
   return (
-    <Animated.View style={[styles.root, rootStyle]}>
+    <Animated.View
+      style={[
+        styles.root,
+        rootStyle,
+        { paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
       {/* ------------------------------- Header ----------------------------- */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <PressableScale
@@ -313,10 +332,11 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 140 },
+          { paddingBottom: scrollBottomPadding },
         ]}
         showsVerticalScrollIndicator={false}
       >
+        <View style={styles.contentInner}>
         {/* ----------------------------- Appearance -------------------------- */}
         <SectionHeading icon="color-palette-outline" title="المظهر" />
         <AnimatedSurface delay={20} style={styles.sectionCard}>
@@ -451,6 +471,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
           hint="تطبيق هادئ لقراءة القرآن الكريم والاستماع إليه"
         />
         <AboutCard />
+        </View>
       </ScrollView>
     </Animated.View>
   );
@@ -467,6 +488,9 @@ const styles = StyleSheet.create({
 
   /* Header */
   header: {
+    width: '100%',
+    maxWidth: 800,
+    alignSelf: 'center',
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: spacing.md,
@@ -507,8 +531,13 @@ const styles = StyleSheet.create({
 
   /* Layout */
   content: {
-    paddingHorizontal: layout.screenPadding,
+    alignItems: 'center',
     paddingTop: spacing.xs,
+  },
+  contentInner: {
+    width: '100%',
+    maxWidth: 720,
+    paddingHorizontal: layout.screenPadding,
   },
   sectionHeading: {
     flexDirection: 'row-reverse',
@@ -668,7 +697,7 @@ const styles = StyleSheet.create({
   },
   identity: {
     alignItems: 'center',
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.lg,
     paddingTop: spacing['2xl'],
     paddingBottom: spacing.lg,
   },
@@ -709,16 +738,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 7,
     marginTop: spacing.md,
     paddingHorizontal: spacing.sm,
+    maxWidth: '100%',
   },
-  creditText: {
+  creditTextWrap: {
+    flexShrink: 1,
+    minWidth: 0,
+    alignItems: 'flex-end',
+  },
+  creditLabel: {
+    fontFamily: fontFamily.medium,
+    fontSize: 11.5,
+    lineHeight: 19,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  creditName: {
     fontFamily: fontFamily.semibold,
     fontSize: 12.5,
-    lineHeight: 22,
-    flexShrink: 1,
-    textAlign: 'center',
+    lineHeight: 21,
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
   githubButton: {
     flexDirection: 'row-reverse',
@@ -746,8 +788,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     borderWidth: 1,
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xl,
     overflow: 'hidden',
   },
   dedicationBar: {
@@ -765,15 +807,17 @@ const styles = StyleSheet.create({
   },
   dedicationTitle: {
     fontFamily: fontFamily.quran,
-    fontSize: 21,
-    lineHeight: 40,
+    fontSize: 22,
+    lineHeight: 54,
+    paddingTop: 4,
+    paddingBottom: 4,
     textAlign: 'center',
     writingDirection: 'rtl',
   },
   dedicationDua: {
     fontFamily: fontFamily.medium,
     fontSize: 13.5,
-    lineHeight: 27,
+    lineHeight: 28,
     marginTop: spacing.xs,
     textAlign: 'right',
     writingDirection: 'rtl',
@@ -785,8 +829,9 @@ const styles = StyleSheet.create({
   },
   versionText: {
     fontFamily: fontFamily.medium,
-    fontSize: 11,
-    lineHeight: 18,
-    letterSpacing: 0.2,
+    fontSize: 11.5,
+    lineHeight: 20,
+    letterSpacing: 0.3,
+    writingDirection: 'ltr',
   },
 });

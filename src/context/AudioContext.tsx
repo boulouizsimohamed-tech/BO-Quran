@@ -9,18 +9,19 @@ import React, {
   type PropsWithChildren,
 } from 'react';
 import type { AudioStatus, Reciter } from '../types';
+import { useQuran } from './QuranContext';
 import { useSettings } from './SettingsContext';
 import {
   AudioPlaybackError,
   buildSurahAudioUrl,
   configureAudioMode,
-  createSurahPlayerAsync,
+  createAudioPlaylistSessionAsync,
   findNextAvailableSurah,
   findPreviousAvailableSurah,
   isValidSurahNumber,
   toUserAudioError,
-  type PlaybackStatus,
-  type SurahPlayerHandle,
+  type AudioPlaylistSession,
+  type PlaylistPlaybackStatus,
 } from '../services/audioService';
 import { clamp } from '../utils/format';
 
@@ -50,6 +51,8 @@ export interface AudioStateValue {
   /** Moves to the previous available surah. Returns the target number, or null. */
   previous: () => number | null;
   seekTo: (positionMillis: number) => Promise<void>;
+  /** Stops playback, clears lock-screen controls and hides the mini player. */
+  dismiss: () => void;
 }
 
 export interface AudioProgressValue {
@@ -82,31 +85,40 @@ const INITIAL_STATE: InternalState = {
   isBuffering: false,
 };
 
+const INITIAL_PROGRESS: AudioProgressValue = {
+  positionMillis: 0,
+  durationMillis: 0,
+};
+
 function secondsToMillis(seconds: number): number {
   return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0;
 }
 
+function reciterSessionKey(reciter: Reciter): string {
+  return `${reciter.id}:${reciter.moshafId}`;
+}
+
 export function AudioProvider({ children }: PropsWithChildren) {
   const { reciter } = useSettings();
+  const { data: quranData } = useQuran();
 
   const [state, setState] = useState<InternalState>(INITIAL_STATE);
-  const [progress, setProgress] = useState<AudioProgressValue>({
-    positionMillis: 0,
-    durationMillis: 0,
-  });
+  const [progress, setProgress] = useState<AudioProgressValue>(INITIAL_PROGRESS);
 
   /* ------------------------------- Refs -------------------------------- */
-  const playerRef = useRef<SurahPlayerHandle | null>(null);
+  const sessionRef = useRef<AudioPlaylistSession | null>(null);
+  const sessionReciterKeyRef = useRef<string | null>(null);
   const loadIdRef = useRef(0);
   const statusRef = useRef<AudioStatus>('idle');
-  const errorRef = useRef<string | null>(null);
   const currentSurahRef = useRef<number | null>(null);
   const positionRef = useRef(0);
   const durationRef = useRef(0);
   const bufferingRef = useRef(false);
-  const finishHandledTokenRef = useRef<number | null>(null);
+  const endedRef = useRef(false);
   const reciterRef = useRef<Reciter>(reciter);
-  const previousReciterIdRef = useRef<number | null>(null);
+  const quranDataRef = useRef(quranData);
+  quranDataRef.current = quranData;
+  const previousReciterKeyRef = useRef<string | null>(null);
   const loadSurahRef = useRef<(surahNumber: number, options?: LoadSurahOptions) => Promise<void>>(
     async () => undefined,
   );
@@ -114,7 +126,6 @@ export function AudioProvider({ children }: PropsWithChildren) {
   /* --------------------------- State commiters -------------------------- */
   const commitStatus = useCallback((next: AudioStatus, error: string | null = null) => {
     statusRef.current = next;
-    errorRef.current = error;
     setState((prev) =>
       prev.status === next && prev.error === error ? prev : { ...prev, status: next, error },
     );
@@ -137,28 +148,80 @@ export function AudioProvider({ children }: PropsWithChildren) {
     );
   }, []);
 
+  const commitSurah = useCallback((surahNumber: number) => {
+    currentSurahRef.current = surahNumber;
+    positionRef.current = 0;
+    durationRef.current = 0;
+    bufferingRef.current = false;
+    endedRef.current = false;
+    setState((prev) =>
+      prev.currentSurahNumber === surahNumber ? prev : { ...prev, currentSurahNumber: surahNumber },
+    );
+    setProgress((prev) =>
+      prev.positionMillis === 0 && prev.durationMillis === 0
+        ? prev
+        : { positionMillis: 0, durationMillis: 0 },
+    );
+  }, []);
+
+  /* ------------------------------ Metadata ------------------------------ */
+  const buildMetadata = useCallback(
+    (surahNumber: number, reciterName: string): { title: string; artist: string; albumTitle: string } => {
+      const surah = quranDataRef.current?.surahs[surahNumber - 1];
+      return {
+        title: surah ? `سورة ${surah.name}` : `سورة ${surahNumber}`,
+        artist: reciterName,
+        albumTitle: 'BO Quran',
+      };
+    },
+    [],
+  );
+
   /* ------------------------------ Failures ------------------------------ */
   const fail = useCallback(
     (token: number, error: unknown) => {
       if (token !== loadIdRef.current) return;
       console.warn('[AudioProvider] Playback error', error);
       bufferingRef.current = false;
-      setState((prev) => ({ ...prev, isBuffering: false }));
-      commitStatus('error', toUserAudioError(error));
+      endedRef.current = false;
+      statusRef.current = 'error';
+      const session = sessionRef.current;
+      sessionRef.current = null;
+      sessionReciterKeyRef.current = null;
+      session?.dispose();
+      setState((prev) => ({
+        ...prev,
+        status: 'error',
+        error: toUserAudioError(error),
+        isBuffering: false,
+      }));
     },
-    [commitStatus],
+    [],
   );
 
   /* ------------------------ Playback status handler --------------------- */
   const handleStatus = useCallback(
-    (token: number, status: PlaybackStatus, autoPlay: boolean) => {
+    (token: number, status: PlaylistPlaybackStatus, autoPlay: boolean) => {
       if (token !== loadIdRef.current) return;
       // Errors are terminal for this load; stale or later updates must not overwrite them.
       if (statusRef.current === 'error') return;
 
       if (status.error) {
-        fail(token, new AudioPlaybackError('LOAD', status.error));
+        fail(token, new AudioPlaybackError('LOAD', JSON.stringify(status.error)));
         return;
+      }
+
+      // A track change can be observed before or without the dedicated trackChanged event.
+      if (
+        status.surahNumber != null &&
+        status.surahNumber !== currentSurahRef.current &&
+        (status.playing ||
+          status.isLoaded ||
+          status.isBuffering ||
+          status.currentTime > 0 ||
+          status.didJustFinish)
+      ) {
+        commitSurah(status.surahNumber);
       }
 
       const positionMillis = secondsToMillis(status.currentTime);
@@ -172,25 +235,16 @@ export function AudioProvider({ children }: PropsWithChildren) {
       commitBuffering(Boolean(status.isBuffering));
 
       if (status.didJustFinish) {
-        if (finishHandledTokenRef.current === token) return;
-        finishHandledTokenRef.current = token;
+        endedRef.current = true;
         commitBuffering(false);
-
-        const finishedSurah = currentSurahRef.current;
-        const nextSurah =
-          finishedSurah != null ? findNextAvailableSurah(reciterRef.current, finishedSurah) : null;
-
-        if (nextSurah != null) {
-          // Seamless continuation: move on to the next surah automatically.
-          void loadSurahRef.current(nextSurah, { autoPlay: true });
-        } else {
-          // End of the available mushaf — rest at the end of the last surah.
+        if (statusRef.current !== 'idle') {
           commitStatus('paused');
         }
         return;
       }
 
       if (status.playing) {
+        endedRef.current = false;
         if (statusRef.current !== 'playing') commitStatus('playing');
         return;
       }
@@ -208,7 +262,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
         commitStatus('paused');
       }
     },
-    [commitBuffering, commitProgress, commitStatus, fail],
+    [commitBuffering, commitProgress, commitStatus, commitSurah, fail],
   );
 
   /* ------------------------------ Loading ------------------------------- */
@@ -224,51 +278,49 @@ export function AudioProvider({ children }: PropsWithChildren) {
       currentSurahRef.current = surahNumber;
       positionRef.current = startAt;
       durationRef.current = 0;
-      finishHandledTokenRef.current = null;
+      endedRef.current = false;
       bufferingRef.current = false;
       statusRef.current = 'loading';
-      errorRef.current = null;
       setState({ status: 'loading', currentSurahNumber: surahNumber, error: null, isBuffering: false });
       setProgress({ positionMillis: startAt, durationMillis: 0 });
 
-      // Release the previous stream before creating the next one.
-      const previousPlayer = playerRef.current;
-      playerRef.current = null;
-      previousPlayer?.dispose();
+      // Release the previous playlist before creating the next one.
+      const previousSession = sessionRef.current;
+      sessionRef.current = null;
+      sessionReciterKeyRef.current = null;
+      previousSession?.dispose();
 
-      let url: string;
       try {
-        url = buildSurahAudioUrl(activeReciter, surahNumber);
-      } catch (error) {
-        fail(token, error);
-        return;
-      }
-
-      let result: { player: SurahPlayerHandle; status: PlaybackStatus };
-      try {
-        result = await createSurahPlayerAsync(url, {
+        const result = await createAudioPlaylistSessionAsync({
+          reciter: activeReciter,
+          surahNumber,
           autoPlay,
           positionMillis: startAt,
+          getMetadata: (targetSurah) => buildMetadata(targetSurah, activeReciter.name),
           onStatus: (status) => handleStatus(token, status, autoPlay),
+          onTrackChanged: (nextSurah) => {
+            if (token !== loadIdRef.current) return;
+            if (statusRef.current === 'error' || statusRef.current === 'idle') return;
+            if (currentSurahRef.current !== nextSurah) commitSurah(nextSurah);
+          },
         });
+
+        // A newer load (or unmount) superseded this request while it was in flight.
+        if (token !== loadIdRef.current || (statusRef.current as AudioStatus) === 'error') {
+          result.session.dispose();
+          return;
+        }
+
+        sessionRef.current = result.session;
+        sessionReciterKeyRef.current = reciterSessionKey(activeReciter);
+
+        // Surface the starting snapshot (the playlist may already be ready).
+        handleStatus(token, result.status, autoPlay);
       } catch (error) {
         fail(token, error);
-        return;
       }
-
-      // A newer load (or unmount) superseded this request while it was in flight.
-      if (token !== loadIdRef.current) {
-        result.player.dispose();
-        return;
-      }
-
-      playerRef.current = result.player;
-
-      // The player may have emitted status updates while it was being created, or
-      // `currentStatus` may already be settled (e.g. a cached/offline source).
-      handleStatus(token, result.status, autoPlay);
     },
-    [fail, handleStatus],
+    [buildMetadata, fail, handleStatus, commitSurah],
   );
 
   useEffect(() => {
@@ -285,17 +337,19 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
   /* ------------------------------ Controls ------------------------------ */
   const resume = useCallback(async () => {
-    const player = playerRef.current;
-    if (!player) {
-      const surah = currentSurahRef.current;
+    const session = sessionRef.current;
+    const surah = currentSurahRef.current;
+
+    if (!session) {
       if (surah != null) await loadSurahRef.current(surah, { autoPlay: true });
       return;
     }
+    if (surah == null) return;
 
-    const surah = currentSurahRef.current;
     const atEnd =
-      durationRef.current > 0 && positionRef.current >= durationRef.current - 250;
-    if (surah != null && atEnd) {
+      endedRef.current ||
+      (durationRef.current > 0 && positionRef.current >= durationRef.current - 250);
+    if (atEnd) {
       await loadSurahRef.current(surah, { autoPlay: true });
       return;
     }
@@ -303,19 +357,19 @@ export function AudioProvider({ children }: PropsWithChildren) {
     const token = loadIdRef.current;
     commitStatus('playing');
     try {
-      await player.play();
+      await session.play();
     } catch (error) {
       fail(token, error);
     }
   }, [commitStatus, fail]);
 
   const pause = useCallback(async () => {
-    const player = playerRef.current;
-    if (!player) return;
+    const session = sessionRef.current;
+    if (!session) return;
     const token = loadIdRef.current;
     commitStatus('paused');
     try {
-      await player.pause();
+      await session.pause();
     } catch (error) {
       fail(token, error);
     }
@@ -325,16 +379,53 @@ export function AudioProvider({ children }: PropsWithChildren) {
     async (surahNumber: number, options: PlaySurahOptions = {}) => {
       if (!isValidSurahNumber(surahNumber)) return;
 
+      const activeReciter = reciterRef.current;
+      const activeKey = reciterSessionKey(activeReciter);
       const currentStatus = statusRef.current;
-      const sameLoadedTrack =
-        currentSurahRef.current === surahNumber &&
-        playerRef.current !== null &&
+      const session = sessionRef.current;
+      const sessionReady =
+        session != null &&
+        sessionReciterKeyRef.current === activeKey &&
         currentStatus !== 'error' &&
         currentStatus !== 'idle';
 
-      if (sameLoadedTrack && !options.forceReload && options.positionMillis == null) {
+      if (sessionReady && currentSurahRef.current === surahNumber && !options.forceReload) {
+        if (options.positionMillis != null) {
+          const token = loadIdRef.current;
+          const target = Math.max(0, Math.round(options.positionMillis));
+          const duration = durationRef.current;
+          commitProgress(clamp(target, 0, duration > 0 ? duration : target));
+          endedRef.current = false;
+          try {
+            await session.seekTo(target);
+            if (options.autoPlay ?? true) await resume();
+          } catch (error) {
+            fail(token, error);
+          }
+          return;
+        }
         if (currentStatus === 'paused') await resume();
         return;
+      }
+
+      // Fast path: switch to another surah inside the existing playlist, keeping the
+      // lock-screen session and its metadata alive instead of rebuilding it.
+      if (sessionReady && !options.forceReload && options.positionMillis == null) {
+        try {
+          buildSurahAudioUrl(activeReciter, surahNumber);
+        } catch (error) {
+          fail(loadIdRef.current, error);
+          return;
+        }
+        try {
+          const selected = session.selectSurah(surahNumber, {
+            autoPlay: options.autoPlay ?? true,
+          });
+          if (selected) return;
+        } catch (error) {
+          fail(loadIdRef.current, error);
+          return;
+        }
       }
 
       await loadSurah(surahNumber, {
@@ -342,7 +433,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
         positionMillis: options.positionMillis ?? 0,
       });
     },
-    [loadSurah, resume],
+    [commitProgress, fail, loadSurah, resume],
   );
 
   const retry = useCallback(async () => {
@@ -368,9 +459,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
   const seekTo = useCallback(
     async (millis: number) => {
-      const player = playerRef.current;
+      const session = sessionRef.current;
       const status = statusRef.current;
-      if (!player || status === 'idle' || status === 'loading' || status === 'error') return;
+      if (!session || status === 'idle' || status === 'loading' || status === 'error') return;
 
       const duration = durationRef.current;
       const max = duration > 0 ? duration : positionRef.current;
@@ -378,9 +469,10 @@ export function AudioProvider({ children }: PropsWithChildren) {
       if (target === positionRef.current) return;
 
       const token = loadIdRef.current;
+      endedRef.current = false;
       commitProgress(target);
       try {
-        await player.seekTo(target);
+        await session.seekTo(target);
       } catch (error) {
         fail(token, error);
       }
@@ -388,31 +480,52 @@ export function AudioProvider({ children }: PropsWithChildren) {
     [commitProgress, fail],
   );
 
-  const goToAdjacent = useCallback((direction: 1 | -1): number | null => {
-    const current = currentSurahRef.current;
-    if (current == null) return null;
+  const goToAdjacent = useCallback(
+    (direction: 1 | -1): number | null => {
+      const current = currentSurahRef.current;
+      if (current == null) return null;
 
-    const activeReciter = reciterRef.current;
-    const target =
-      direction === 1
-        ? findNextAvailableSurah(activeReciter, current)
-        : findPreviousAvailableSurah(activeReciter, current);
-    if (target == null) return null;
+      const activeReciter = reciterRef.current;
+      const target =
+        direction === 1
+          ? findNextAvailableSurah(activeReciter, current)
+          : findPreviousAvailableSurah(activeReciter, current);
+      if (target == null) return null;
 
-    void loadSurahRef.current(target, { autoPlay: true });
-    return target;
-  }, []);
+      void playSurah(target, { autoPlay: true });
+      return target;
+    },
+    [playSurah],
+  );
 
   const next = useCallback(() => goToAdjacent(1), [goToAdjacent]);
   const previous = useCallback(() => goToAdjacent(-1), [goToAdjacent]);
+
+  const dismiss = useCallback(() => {
+    loadIdRef.current += 1;
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    sessionReciterKeyRef.current = null;
+    session?.dispose();
+
+    currentSurahRef.current = null;
+    positionRef.current = 0;
+    durationRef.current = 0;
+    bufferingRef.current = false;
+    endedRef.current = false;
+    statusRef.current = 'idle';
+    setState(INITIAL_STATE);
+    setProgress(INITIAL_PROGRESS);
+  }, []);
 
   /* --------------------- React to reciter selection --------------------- */
   useEffect(() => {
     reciterRef.current = reciter;
 
-    const previousId = previousReciterIdRef.current;
-    previousReciterIdRef.current = reciter.id;
-    if (previousId === reciter.id) return;
+    const nextKey = reciterSessionKey(reciter);
+    const previousKey = previousReciterKeyRef.current;
+    previousReciterKeyRef.current = nextKey;
+    if (previousKey === nextKey) return;
 
     const surah = currentSurahRef.current;
     const status = statusRef.current;
@@ -431,9 +544,10 @@ export function AudioProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     return () => {
       loadIdRef.current += 1;
-      const player = playerRef.current;
-      playerRef.current = null;
-      player?.dispose();
+      const session = sessionRef.current;
+      sessionRef.current = null;
+      sessionReciterKeyRef.current = null;
+      session?.dispose();
     };
   }, []);
 
@@ -450,8 +564,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
       next,
       previous,
       seekTo,
+      dismiss,
     }),
-    [state, playSurah, togglePlayPause, retry, next, previous, seekTo],
+    [state, playSurah, togglePlayPause, retry, next, previous, seekTo, dismiss],
   );
 
   const progressValue = useMemo<AudioProgressValue>(() => progress, [progress]);

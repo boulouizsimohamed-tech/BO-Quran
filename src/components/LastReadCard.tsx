@@ -3,17 +3,21 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
-import type { LastRead, Surah } from '../types';
+import type { LastRead, ReadingBookmark, Surah } from '../types';
 import { cardShadow, fontFamily, radius, spacing, useTheme } from '../theme';
-import { formatVerseCount, toArabicDigits } from '../utils/format';
+import { clamp, formatVerseCount, toArabicDigits } from '../utils/format';
 import { PressableScale } from './PressableScale';
 import { StarMark } from './Ornament';
 
 export interface LastReadCardProps {
-  /** Surah to resume (or Al-Fatiha when the user has not read anything yet). */
+  /** Fallback surah to resume (or Al-Fatiha when the user has not read anything yet). */
   surah: Surah;
   /** Null when this is the very first visit. */
   lastRead: LastRead | null;
+  /** Explicit bookmark ribbon; takes priority and jumps to the exact saved page. */
+  bookmark?: ReadingBookmark | null;
+  /** Surah owning the bookmark. */
+  bookmarkedSurah?: Surah;
   onResume: () => void;
 }
 
@@ -24,16 +28,41 @@ const GOLD_LIGHT = '#F5DC9A';
  * Hero "continue reading" card. Always emerald so it anchors the light and
  * dark themes alike; a geometric star watermark keeps it feeling crafted.
  */
-export function LastReadCard({ surah, lastRead, onResume }: LastReadCardProps) {
+export function LastReadCard({
+  surah,
+  lastRead,
+  bookmark = null,
+  bookmarkedSurah,
+  onResume,
+}: LastReadCardProps) {
   const { isDark } = useTheme();
 
-  const label = lastRead ? 'متابعة القراءة' : 'ابدأ رحلتك مع القرآن';
-  const buttonLabel = lastRead ? 'متابعة' : 'ابدأ الآن';
-  const meta = lastRead
-    ? `الآية ${toArabicDigits(Math.min(lastRead.ayahNumber, surah.verseCount))} من ${toArabicDigits(
-        surah.verseCount,
-      )} • ${surah.revelationLabel}`
-    : `${surah.revelationLabel} • ${formatVerseCount(surah.verseCount)}`;
+  const activeBookmark = bookmark && bookmarkedSurah ? bookmark : null;
+  const displaySurah = activeBookmark && bookmarkedSurah ? bookmarkedSurah : surah;
+  const bookmarkAyah = activeBookmark
+    ? clamp(activeBookmark.ayahNumber, 1, displaySurah.verseCount)
+    : 1;
+  const hasResume = activeBookmark != null || lastRead != null;
+
+  const label = hasResume ? 'متابعة القراءة' : 'ابدأ رحلتك مع القرآن';
+  const buttonLabel = hasResume ? 'متابعة' : 'ابدأ الآن';
+  const meta = activeBookmark
+    ? `علامة التوقف • الصفحة ${toArabicDigits(activeBookmark.pageNumber)} • الآية ${toArabicDigits(
+        bookmarkAyah,
+      )} • ${displaySurah.revelationLabel}`
+    : lastRead
+      ? `الآية ${toArabicDigits(Math.min(lastRead.ayahNumber, surah.verseCount))} من ${toArabicDigits(
+          surah.verseCount,
+        )} • ${surah.revelationLabel}`
+      : `${surah.revelationLabel} • ${formatVerseCount(surah.verseCount)}`;
+
+  const accessibilityLabel = activeBookmark
+    ? `متابعة القراءة من علامة التوقف: سورة ${displaySurah.name}، الصفحة ${toArabicDigits(
+        activeBookmark.pageNumber,
+      )}، الآية ${toArabicDigits(bookmarkAyah)}`
+    : lastRead
+      ? `متابعة القراءة من سورة ${surah.name}، الآية ${toArabicDigits(lastRead.ayahNumber)}`
+      : `ابدأ القراءة من سورة ${surah.name}`;
 
   const gradient = isDark
     ? (['#0F766E', '#0C5952', '#0B3F3C'] as const)
@@ -50,11 +79,7 @@ export function LastReadCard({ surah, lastRead, onResume }: LastReadCardProps) {
         onPress={onResume}
         style={styles.pressable}
         accessibilityRole="button"
-        accessibilityLabel={
-          lastRead
-            ? `متابعة القراءة من سورة ${surah.name}، الآية ${toArabicDigits(lastRead.ayahNumber)}`
-            : `ابدأ القراءة من سورة ${surah.name}`
-        }
+        accessibilityLabel={accessibilityLabel}
       >
         <LinearGradient
           colors={gradient}
@@ -70,14 +95,23 @@ export function LastReadCard({ surah, lastRead, onResume }: LastReadCardProps) {
           <View style={styles.glow} pointerEvents="none" />
 
           <View style={styles.labelRow}>
-            <View style={styles.labelPill}>
-              <Ionicons name="book-outline" size={14} color={GOLD_LIGHT} />
+            <View
+              style={[
+                styles.labelPill,
+                activeBookmark ? styles.labelPillBookmark : null,
+              ]}
+            >
+              <Ionicons
+                name={activeBookmark ? 'bookmark' : 'book-outline'}
+                size={14}
+                color={GOLD_LIGHT}
+              />
               <Text style={styles.labelText}>{label}</Text>
             </View>
           </View>
 
           <Text style={styles.surahName} numberOfLines={1}>
-            سورة {surah.name}
+            سورة {displaySurah.name}
           </Text>
           <Text style={styles.meta}>{meta}</Text>
 
@@ -141,6 +175,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'rgba(245, 220, 154, 0.28)',
+  },
+  labelPillBookmark: {
+    backgroundColor: 'rgba(245, 220, 154, 0.18)',
+    borderColor: 'rgba(245, 220, 154, 0.6)',
   },
   labelText: {
     fontFamily: fontFamily.semibold,

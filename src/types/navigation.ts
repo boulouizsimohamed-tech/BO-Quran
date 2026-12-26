@@ -3,6 +3,8 @@ export interface ReadingRoute {
   name: 'reading';
   surahNumber: number;
   startAyah: number;
+  /** Preferred page index to open (bookmark); ignored if it no longer holds the verse. */
+  startPageIndex?: number;
   /** Unique per reading session; lets the reader remount with a transition. */
   sessionId: number;
 }

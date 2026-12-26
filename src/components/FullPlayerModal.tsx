@@ -78,8 +78,11 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
     surahNumber != null && findPreviousAvailableSurah(reciter, surahNumber) != null;
   const canGoNext = surahNumber != null && findNextAvailableSurah(reciter, surahNumber) != null;
 
+  const landscape = windowWidth > windowHeight;
   const medallionSize = Math.round(
-    clamp(Math.min(windowHeight * 0.27, windowWidth * 0.56), 136, 244),
+    landscape
+      ? clamp(Math.min(windowHeight * 0.56, windowWidth * 0.28), 120, 210)
+      : clamp(Math.min(windowHeight * 0.27, windowWidth * 0.56), 136, 244),
   );
 
   /* ------------------------------ Animations ----------------------------- */
@@ -179,6 +182,8 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
           {
             paddingTop: insets.top + 6,
             paddingBottom: Math.max(insets.bottom, 14) + 6,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
           },
         ]}
       >
@@ -198,9 +203,9 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
         </View>
 
         {surah && surahNumber != null ? (
-          <View style={styles.body}>
+          <View style={[styles.body, landscape && styles.bodyLandscape]}>
             {/* Ornate medallion */}
-            <View style={styles.medallionArea}>
+            <View style={[styles.medallionArea, landscape && styles.medallionAreaLandscape]}>
               <View
                 style={{
                   width: medallionSize,
@@ -288,9 +293,14 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
               </View>
             </View>
 
+            <View style={[styles.details, landscape && styles.detailsLandscape]}>
             {/* Surah + reciter */}
             <View style={styles.infoBlock}>
-              <ThemedText align="center" numberOfLines={1} style={styles.surahName}>
+              <ThemedText
+                align="center"
+                numberOfLines={1}
+                style={[styles.surahName, landscape && styles.surahNameLandscape]}
+              >
                 سورة {surah.name}
               </ThemedText>
               <View style={styles.reciterRow}>
@@ -315,6 +325,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 entering={FadeInDown.duration(260)}
                 style={[
                   styles.errorBox,
+                  landscape && styles.errorBoxLandscape,
                   { backgroundColor: colors.errorSoft, borderColor: colors.error },
                 ]}
               >
@@ -337,7 +348,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 </PressableScale>
               </Animated.View>
             ) : (
-              <View style={styles.statusRow}>
+              <View style={[styles.statusRow, landscape && styles.statusRowLandscape]}>
                 {isLoading ? (
                   <ActivityIndicator size="small" color={colors.accent} />
                 ) : (
@@ -360,12 +371,15 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
             )}
 
             {/* Seek bar */}
-            <View style={styles.seekWrap}>
-              <SeekBar disabled={status === 'loading' || status === 'idle' || isError} />
+            <View style={[styles.seekWrap, landscape && styles.seekWrapLandscape]}>
+              <SeekBar
+                compact={landscape}
+                disabled={status === 'loading' || status === 'idle' || isError}
+              />
             </View>
 
             {/* Transport controls */}
-            <View style={styles.controls}>
+            <View style={[styles.controls, landscape && styles.controlsLandscape]}>
               <PressableScale
                 onPress={onPrevious}
                 disabled={!canGoPrevious}
@@ -373,6 +387,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 haptic="light"
                 style={[
                   styles.skipButton,
+                  landscape && styles.skipButtonLandscape,
                   { backgroundColor: colors.surfaceAlt, opacity: canGoPrevious ? 1 : 0.3 },
                 ]}
                 accessibilityRole="button"
@@ -380,7 +395,11 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 accessibilityState={{ disabled: !canGoPrevious }}
               >
                 {/* RTL: "previous" points to the right. */}
-                <Ionicons name="play-skip-forward" size={24} color={colors.text} />
+                <Ionicons
+                  name="play-skip-forward"
+                  size={landscape ? 21 : 24}
+                  color={colors.text}
+                />
               </PressableScale>
 
               <PressableScale
@@ -390,6 +409,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 haptic="medium"
                 style={[
                   styles.mainButton,
+                  landscape && styles.mainButtonLandscape,
                   cardShadow(isDark),
                   { backgroundColor: colors.accent },
                 ]}
@@ -407,7 +427,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 ) : (
                   <Ionicons
                     name={playIcon}
-                    size={32}
+                    size={landscape ? 27 : 32}
                     color={colors.onAccent}
                     style={playIcon === 'play' ? styles.mainPlayGlyph : undefined}
                   />
@@ -421,6 +441,7 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 haptic="light"
                 style={[
                   styles.skipButton,
+                  landscape && styles.skipButtonLandscape,
                   { backgroundColor: colors.surfaceAlt, opacity: canGoNext ? 1 : 0.3 },
                 ]}
                 accessibilityRole="button"
@@ -428,8 +449,13 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 accessibilityState={{ disabled: !canGoNext }}
               >
                 {/* RTL: "next" points to the left. */}
-                <Ionicons name="play-skip-back" size={24} color={colors.text} />
+                <Ionicons
+                  name="play-skip-back"
+                  size={landscape ? 21 : 24}
+                  color={colors.text}
+                />
               </PressableScale>
+            </View>
             </View>
           </View>
         ) : (
@@ -455,6 +481,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    width: '100%',
+    maxWidth: 800,
+    alignSelf: 'center',
     height: 46,
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -485,9 +514,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing['2xl'],
     justifyContent: 'center',
   },
+  bodyLandscape: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: 820,
+    gap: spacing['3xl'],
+    paddingHorizontal: spacing['2xl'],
+  },
   medallionArea: {
     alignItems: 'center',
     marginBottom: spacing.md,
+  },
+  medallionAreaLandscape: {
+    marginBottom: 0,
+  },
+  details: {
+    width: '100%',
+  },
+  detailsLandscape: {
+    flex: 1,
+    maxWidth: 400,
+    minWidth: 0,
   },
   glow: {
     position: 'absolute',
@@ -526,6 +574,10 @@ const styles = StyleSheet.create({
     fontSize: 26,
     lineHeight: 40,
   },
+  surahNameLandscape: {
+    fontSize: 22,
+    lineHeight: 34,
+  },
   reciterRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -558,6 +610,9 @@ const styles = StyleSheet.create({
     minHeight: 28,
     marginTop: spacing.md,
   },
+  statusRowLandscape: {
+    marginTop: spacing.sm,
+  },
   statusText: {
     fontFamily: fontFamily.semibold,
     fontSize: 13,
@@ -573,6 +628,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     borderRadius: radius.lg,
     borderWidth: 1,
+  },
+  errorBoxLandscape: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   errorText: {
     flex: 1,
@@ -597,12 +656,19 @@ const styles = StyleSheet.create({
   seekWrap: {
     marginTop: spacing.xs,
   },
+  seekWrapLandscape: {
+    marginTop: 0,
+  },
   controls: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 28,
     marginTop: spacing.md,
+  },
+  controlsLandscape: {
+    gap: 22,
+    marginTop: spacing.sm,
   },
   skipButton: {
     width: 54,
@@ -611,12 +677,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  skipButtonLandscape: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+  },
   mainButton: {
     width: 74,
     height: 74,
     borderRadius: 37,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  mainButtonLandscape: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
   },
   mainPlayGlyph: {
     marginLeft: 4,

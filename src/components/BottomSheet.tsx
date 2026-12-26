@@ -63,7 +63,10 @@ export function BottomSheet({ visible, onClose, height, children }: BottomSheetP
 
   const bodyHeight = height ?? Math.round(windowHeight * 0.82);
   const totalHeight = bodyHeight + insets.bottom;
-  const sheetWidth = Math.min(windowWidth - 16, layout.sheetMaxWidth);
+  const sheetWidth = Math.min(
+    Math.max(280, windowWidth - insets.left - insets.right - 16),
+    layout.sheetMaxWidth,
+  );
 
   const translateY = useSharedValue(1200);
   const backdropOpacity = useSharedValue(0);

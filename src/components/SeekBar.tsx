@@ -22,6 +22,8 @@ import { ThemedText } from './ThemedText';
 export interface SeekBarProps {
   /** Disables interaction while the stream is loading or in an error state. */
   disabled?: boolean;
+  /** Tighter touch area and smaller time labels for the mini player. */
+  compact?: boolean;
 }
 
 const THUMB_SIZE = 18;
@@ -38,7 +40,7 @@ const SKIP_STEP_MS = 10_000;
  *    forcing React re-renders faster than once per second
  *  - accessible as an adjustable control (increment / decrement ±10s)
  */
-export function SeekBar({ disabled = false }: SeekBarProps) {
+export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
   const { colors } = useTheme();
   const { positionMillis, durationMillis } = useAudioProgress();
   const { seekTo } = useAudioState();
@@ -215,7 +217,7 @@ export function SeekBar({ disabled = false }: SeekBarProps) {
     <View style={styles.container}>
       <GestureDetector gesture={panGesture}>
         <View
-          style={styles.touchArea}
+          style={[styles.touchArea, compact && styles.touchAreaCompact]}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel="شريط التقدّم في التلاوة"
@@ -258,11 +260,14 @@ export function SeekBar({ disabled = false }: SeekBarProps) {
         </View>
       </GestureDetector>
 
-      <View style={styles.labels}>
-        <ThemedText color="textSecondary" style={styles.time}>
+      <View style={[styles.labels, compact && styles.labelsCompact]}>
+        <ThemedText
+          color="textSecondary"
+          style={[styles.time, compact && styles.timeCompact]}
+        >
           {formatTime(displayMillis)}
         </ThemedText>
-        <ThemedText color="textMuted" style={styles.time}>
+        <ThemedText color="textMuted" style={[styles.time, compact && styles.timeCompact]}>
           {formatTime(duration)}
         </ThemedText>
       </View>
@@ -277,6 +282,9 @@ const styles = StyleSheet.create({
   touchArea: {
     paddingVertical: 14,
     justifyContent: 'center',
+  },
+  touchAreaCompact: {
+    paddingVertical: 9,
   },
   track: {
     height: TRACK_HEIGHT,
@@ -320,11 +328,20 @@ const styles = StyleSheet.create({
     marginTop: -4,
     paddingHorizontal: 2,
   },
+  labelsCompact: {
+    marginTop: -2,
+    paddingHorizontal: 0,
+  },
   time: {
     fontFamily: fontFamily.semibold,
     fontSize: 12,
     lineHeight: 18,
     letterSpacing: 0.3,
     writingDirection: 'ltr',
+  },
+  timeCompact: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    letterSpacing: 0.2,
   },
 });

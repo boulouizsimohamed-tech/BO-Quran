@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { LastRead, Reciter, ReciterCache, ThemeMode } from '../types';
+import type { LastRead, ReadingBookmark, Reciter, ReciterCache, ThemeMode } from '../types';
 import { QURAN_FONT_SIZE } from '../theme/typography';
 
 const PREFIX = 'sakinah:v1:';
@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   theme: `${PREFIX}theme`,
   fontSize: `${PREFIX}font-size`,
   lastRead: `${PREFIX}last-read`,
+  bookmark: `${PREFIX}bookmark`,
   selectedReciter: `${PREFIX}selected-reciter`,
   recitersCache: `${PREFIX}reciters-cache`,
 } as const;
@@ -44,6 +45,22 @@ export function isLastRead(value: unknown): value is LastRead {
     (value.surahNumber as number) <= 114 &&
     Number.isInteger(value.ayahNumber) &&
     (value.ayahNumber as number) >= 1 &&
+    isFiniteNumber(value.updatedAt)
+  );
+}
+
+export function isReadingBookmark(value: unknown): value is ReadingBookmark {
+  if (!isRecord(value)) return false;
+  return (
+    Number.isInteger(value.surahNumber) &&
+    (value.surahNumber as number) >= 1 &&
+    (value.surahNumber as number) <= 114 &&
+    Number.isInteger(value.ayahNumber) &&
+    (value.ayahNumber as number) >= 1 &&
+    Number.isInteger(value.pageIndex) &&
+    (value.pageIndex as number) >= 0 &&
+    Number.isInteger(value.pageNumber) &&
+    (value.pageNumber as number) >= 1 &&
     isFiniteNumber(value.updatedAt)
   );
 }
@@ -128,6 +145,22 @@ export function getStoredLastRead(): Promise<LastRead | null> {
 
 export function setStoredLastRead(lastRead: LastRead): Promise<boolean> {
   return writeJson(STORAGE_KEYS.lastRead, lastRead);
+}
+
+export function getStoredBookmark(): Promise<ReadingBookmark | null> {
+  return readJson(STORAGE_KEYS.bookmark, isReadingBookmark);
+}
+
+export function setStoredBookmark(bookmark: ReadingBookmark): Promise<boolean> {
+  return writeJson(STORAGE_KEYS.bookmark, bookmark);
+}
+
+export async function removeStoredBookmark(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(STORAGE_KEYS.bookmark);
+  } catch (error) {
+    console.warn('[storageService] Failed to remove bookmark', error);
+  }
 }
 
 export function getStoredSelectedReciter(): Promise<Reciter | null> {

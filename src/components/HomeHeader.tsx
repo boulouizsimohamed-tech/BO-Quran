@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
-import type { LastRead, Surah } from '../types';
+import type { LastRead, ReadingBookmark, Surah } from '../types';
 import { fontFamily, layout, radius, spacing, useTheme } from '../theme';
 import { toArabicDigits } from '../utils/format';
 import { LastReadCard } from './LastReadCard';
@@ -12,7 +12,11 @@ export interface HomeHeaderProps {
   query: string;
   onChangeQuery: (value: string) => void;
   lastRead: LastRead | null;
-  /** Surah to resume (last read surah, or Al-Fatiha on first launch). */
+  /** Saved bookmark ribbon for the current page, when present. */
+  bookmark?: ReadingBookmark | null;
+  /** Surah owning the bookmark (for its name and verse count). */
+  bookmarkSurah?: Surah;
+  /** Surah to resume (bookmarked surah, last read, or Al-Fatiha on first launch). */
   resumeSurah: Surah;
   onResume: () => void;
   /** Number of surahs matching the current search. */
@@ -30,6 +34,8 @@ export function HomeHeader({
   query,
   onChangeQuery,
   lastRead,
+  bookmark = null,
+  bookmarkSurah,
   resumeSurah,
   onResume,
   resultCount,
@@ -60,7 +66,13 @@ export function HomeHeader({
       />
 
       {showLastRead ? (
-        <LastReadCard surah={resumeSurah} lastRead={lastRead} onResume={onResume} />
+        <LastReadCard
+          surah={resumeSurah}
+          lastRead={lastRead}
+          bookmark={bookmark}
+          bookmarkedSurah={bookmarkSurah}
+          onResume={onResume}
+        />
       ) : null}
 
       <View style={styles.sectionRow}>
@@ -79,6 +91,9 @@ export function HomeHeader({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.sm,
   },

@@ -27,7 +27,8 @@ export const radius = {
 
 export const layout = {
   screenPadding: 20,
-  miniPlayerHeight: 74,
+  miniPlayerHeight: 104,
+  miniPlayerCompactHeight: 58,
   miniPlayerOffset: 12,
   readingHeaderHeight: 58,
   sheetMaxWidth: 640,

@@ -8,7 +8,13 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import type { LastRead, Reciter, ReciterSource } from '../types';
+import type {
+  LastRead,
+  ReadingBookmark,
+  ReadingBookmarkInput,
+  Reciter,
+  ReciterSource,
+} from '../types';
 import {
   describeRecitersError,
   fetchRecitersFromApi,
@@ -17,10 +23,13 @@ import {
   ReciterApiError,
 } from '../services/mp3QuranApi';
 import {
+  getStoredBookmark,
   getStoredFontSize,
   getStoredLastRead,
   getStoredRecitersCache,
   getStoredSelectedReciter,
+  removeStoredBookmark,
+  setStoredBookmark,
   setStoredFontSize,
   setStoredLastRead,
   setStoredRecitersCache,
@@ -49,6 +58,11 @@ export interface SettingsContextValue {
   lastRead: LastRead | null;
   setLastRead: (entry: LastReadInput) => void;
 
+  /* Bookmark ribbon */
+  bookmark: ReadingBookmark | null;
+  setBookmark: (entry: ReadingBookmarkInput) => void;
+  clearBookmark: () => void;
+
   /* Reciters */
   reciter: Reciter;
   reciters: Reciter[];
@@ -75,6 +89,9 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const [lastRead, setLastReadState] = useState<LastRead | null>(null);
   const lastReadRef = useRef<LastRead | null>(null);
 
+  const [bookmark, setBookmarkState] = useState<ReadingBookmark | null>(null);
+  const bookmarkRef = useRef<ReadingBookmark | null>(null);
+
   const initialFallback = useMemo(() => getFallbackReciters(), []);
   const [reciters, setReciters] = useState<Reciter[]>(initialFallback);
   const [reciter, setReciterState] = useState<Reciter>(() => getDefaultReciter(initialFallback));
@@ -93,12 +110,14 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     let cancelled = false;
 
     (async () => {
-      const [storedFont, storedLastRead, storedReciter, cached] = await Promise.all([
-        getStoredFontSize(),
-        getStoredLastRead(),
-        getStoredSelectedReciter(),
-        getStoredRecitersCache(),
-      ]);
+      const [storedFont, storedLastRead, storedBookmark, storedReciter, cached] =
+        await Promise.all([
+          getStoredFontSize(),
+          getStoredLastRead(),
+          getStoredBookmark(),
+          getStoredSelectedReciter(),
+          getStoredRecitersCache(),
+        ]);
       if (cancelled) return;
 
       if (storedFont !== null) {
@@ -109,6 +128,11 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       if (storedLastRead) {
         lastReadRef.current = storedLastRead;
         setLastReadState(storedLastRead);
+      }
+
+      if (storedBookmark) {
+        bookmarkRef.current = storedBookmark;
+        setBookmarkState(storedBookmark);
       }
 
       const cachedReciters = cached?.reciters?.length ? cached.reciters : [];
@@ -218,6 +242,40 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     void setStoredLastRead(next);
   }, []);
 
+  const setBookmark = useCallback((entry: ReadingBookmarkInput) => {
+    const surahNumber = clamp(Math.round(entry.surahNumber), 1, 114);
+    const ayahNumber = Math.max(1, Math.round(entry.ayahNumber));
+    const pageIndex = Math.max(0, Math.round(entry.pageIndex));
+    const pageNumber = Math.max(1, Math.round(entry.pageNumber));
+    const previous = bookmarkRef.current;
+    if (
+      previous &&
+      previous.surahNumber === surahNumber &&
+      previous.ayahNumber === ayahNumber &&
+      previous.pageIndex === pageIndex &&
+      previous.pageNumber === pageNumber
+    ) {
+      return;
+    }
+    const next: ReadingBookmark = {
+      surahNumber,
+      ayahNumber,
+      pageIndex,
+      pageNumber,
+      updatedAt: Date.now(),
+    };
+    bookmarkRef.current = next;
+    setBookmarkState(next);
+    void setStoredBookmark(next);
+  }, []);
+
+  const clearBookmark = useCallback(() => {
+    if (!bookmarkRef.current) return;
+    bookmarkRef.current = null;
+    setBookmarkState(null);
+    void removeStoredBookmark();
+  }, []);
+
   const selectReciter = useCallback((next: Reciter) => {
     if (reciterRef.current.id === next.id && reciterRef.current.moshafId === next.moshafId) {
       triggerHaptic('selection');
@@ -240,6 +298,9 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       decreaseFontSize,
       lastRead,
       setLastRead,
+      bookmark,
+      setBookmark,
+      clearBookmark,
       reciter,
       reciters,
       reciterSource,
@@ -254,6 +315,9 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       decreaseFontSize,
       lastRead,
       setLastRead,
+      bookmark,
+      setBookmark,
+      clearBookmark,
       reciter,
       reciters,
       reciterSource,

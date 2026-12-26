@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import type { Reciter } from '../types';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../context/SettingsContext';
 import { fontFamily, radius, spacing, useTheme } from '../theme';
 import { normalizeArabic, toArabicDigits } from '../utils/format';
@@ -105,8 +106,10 @@ function ReciterRow({ reciter, active, onSelect }: ReciterRowProps) {
  * currently selected reciter.
  */
 export function ReciterSheet({ visible, onClose }: ReciterSheetProps) {
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const landscape = windowWidth > windowHeight;
   const {
     reciters,
     reciter: selectedReciter,
@@ -181,35 +184,53 @@ export function ReciterSheet({ visible, onClose }: ReciterSheetProps) {
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      height={Math.min(Math.round(windowHeight * 0.84), 760)}
+      height={
+        landscape
+          ? Math.max(150, windowHeight - insets.top - insets.bottom - 8)
+          : Math.min(Math.round(windowHeight * 0.84), 760)
+      }
     >
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <ThemedText preset="title" style={styles.title}>
-            اختيار القارئ
-          </ThemedText>
-          <ThemedText color="textMuted" style={styles.subtitle}>
-            اختر صوتًا يرافق تلاوتك
-          </ThemedText>
+      <View style={[styles.topArea, landscape && styles.topAreaLandscape]}>
+        <View style={[styles.header, landscape && styles.headerLandscape]}>
+          <View style={styles.headerText}>
+            <ThemedText
+              preset="title"
+              style={[styles.title, landscape && styles.titleLandscape]}
+            >
+              اختيار القارئ
+            </ThemedText>
+            <ThemedText
+              color="textMuted"
+              numberOfLines={1}
+              style={[styles.subtitle, landscape && styles.subtitleLandscape]}
+            >
+              اختر صوتًا يرافق تلاوتك
+            </ThemedText>
+          </View>
+          <PressableScale
+            onPress={onClose}
+            scaleTo={0.88}
+            style={[
+              styles.closeButton,
+              landscape && styles.closeButtonLandscape,
+              { backgroundColor: colors.surfaceAlt },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="إغلاق قائمة القرّاء"
+          >
+            <Ionicons name="close" size={landscape ? 18 : 20} color={colors.text} />
+          </PressableScale>
         </View>
-        <PressableScale
-          onPress={onClose}
-          scaleTo={0.88}
-          style={[styles.closeButton, { backgroundColor: colors.surfaceAlt }]}
-          accessibilityRole="button"
-          accessibilityLabel="إغلاق قائمة القرّاء"
-        >
-          <Ionicons name="close" size={20} color={colors.text} />
-        </PressableScale>
-      </View>
 
-      <View style={styles.searchWrapper}>
-        <SearchBar
-          value={query}
-          onChangeText={setQuery}
-          placeholder="ابحث عن قارئ…"
-          accessibilityLabel="البحث عن قارئ"
-        />
+        <View style={[styles.searchWrapper, landscape && styles.searchWrapperLandscape]}>
+          <SearchBar
+            value={query}
+            onChangeText={setQuery}
+            placeholder="ابحث عن قارئ…"
+            accessibilityLabel="البحث عن قارئ"
+            style={landscape ? styles.searchLandscape : undefined}
+          />
+        </View>
       </View>
 
       {recitersError ? (
@@ -262,6 +283,14 @@ export function ReciterSheet({ visible, onClose }: ReciterSheetProps) {
 }
 
 const styles = StyleSheet.create({
+  topArea: {},
+  topAreaLandscape: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.sm,
+  },
   header: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -270,6 +299,14 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
     paddingBottom: spacing.md,
     gap: spacing.md,
+  },
+  headerLandscape: {
+    width: 216,
+    flexShrink: 0,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    gap: spacing.sm,
   },
   headerText: {
     flex: 1,
@@ -280,11 +317,20 @@ const styles = StyleSheet.create({
     fontSize: 20,
     lineHeight: 30,
   },
+  titleLandscape: {
+    fontSize: 18,
+    lineHeight: 27,
+  },
   subtitle: {
     fontFamily: fontFamily.medium,
     fontSize: 12.5,
     lineHeight: 20,
     marginTop: 1,
+  },
+  subtitleLandscape: {
+    fontSize: 11.5,
+    lineHeight: 17,
+    marginTop: 0,
   },
   closeButton: {
     width: 38,
@@ -293,9 +339,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  closeButtonLandscape: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  },
   searchWrapper: {
     paddingHorizontal: spacing.xl,
     paddingBottom: spacing.md,
+  },
+  searchWrapperLandscape: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 0,
+    paddingBottom: 0,
+  },
+  searchLandscape: {
+    height: 44,
   },
   notice: {
     marginHorizontal: spacing.xl,

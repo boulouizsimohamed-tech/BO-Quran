@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
   type ListRenderItemInfo,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -38,8 +39,8 @@ import { SurahCard } from '../components/SurahCard';
 import { ThemedText } from '../components/ThemedText';
 
 export interface HomeScreenProps {
-  /** Opens the mushaf at the given surah (and optional verse). */
-  onOpenSurah: (surahNumber: number, startAyah?: number) => void;
+  /** Opens the mushaf at the given surah (and optional verse / saved page). */
+  onOpenSurah: (surahNumber: number, startAyah?: number, startPageIndex?: number) => void;
   /** Opens the reciter picker bottom sheet (owned by the navigator). */
   onOpenReciters: () => void;
   /** Opens the settings screen. */
@@ -160,11 +161,19 @@ export function HomeScreen({
   onOpenReciters,
   onOpenSettings,
 }: HomeScreenProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { status, data, error, reload } = useQuran();
-  const { lastRead } = useSettings();
+  const { lastRead, bookmark } = useSettings();
   const audio = useAudioState();
+
+  const compactLandscape = windowWidth > windowHeight;
+  const listBottomPadding =
+    insets.bottom +
+    layout.miniPlayerOffset +
+    (compactLandscape ? layout.miniPlayerCompactHeight : layout.miniPlayerHeight) +
+    36;
 
   const [query, setQuery] = useState('');
 
@@ -192,15 +201,30 @@ export function HomeScreen({
 
   const searching = query.trim().length > 0;
 
-  const resumeSurah = surahs[(lastRead?.surahNumber ?? 1) - 1] ?? surahs[0];
+  const bookmarkedSurah =
+    bookmark != null ? surahs[bookmark.surahNumber - 1] : undefined;
+  const resumeSurah =
+    bookmarkedSurah ?? surahs[(lastRead?.surahNumber ?? 1) - 1] ?? surahs[0];
   const resumeAyah =
-    lastRead && resumeSurah ? clamp(lastRead.ayahNumber, 1, resumeSurah.verseCount) : 1;
+    bookmark != null && bookmarkedSurah
+      ? clamp(bookmark.ayahNumber, 1, bookmarkedSurah.verseCount)
+      : lastRead && resumeSurah
+        ? clamp(lastRead.ayahNumber, 1, resumeSurah.verseCount)
+        : 1;
 
   const handleResume = useCallback(() => {
     if (!resumeSurah) return;
     triggerHaptic('light');
+    if (bookmark && bookmarkedSurah) {
+      onOpenSurah(
+        bookmarkedSurah.number,
+        clamp(bookmark.ayahNumber, 1, bookmarkedSurah.verseCount),
+        bookmark.pageIndex,
+      );
+      return;
+    }
     onOpenSurah(resumeSurah.number, resumeAyah);
-  }, [onOpenSurah, resumeAyah, resumeSurah]);
+  }, [bookmark, bookmarkedSurah, onOpenSurah, resumeAyah, resumeSurah]);
 
   const handleOpenCard = useCallback(
     (surahNumber: number) => {
@@ -232,15 +256,17 @@ export function HomeScreen({
         (audio.status === 'loading' || (audio.status === 'playing' && audio.isBuffering));
 
       return (
-        <SurahCard
-          surah={item}
-          index={item.number - 1}
-          isActiveTrack={isActive && audio.status !== 'idle'}
-          isPlayingTrack={isPlaying}
-          isLoadingTrack={isLoading}
-          onOpen={handleOpenCard}
-          onToggleAudio={handleToggleAudio}
-        />
+        <View style={styles.listColumn}>
+          <SurahCard
+            surah={item}
+            index={item.number - 1}
+            isActiveTrack={isActive && audio.status !== 'idle'}
+            isPlayingTrack={isPlaying}
+            isLoadingTrack={isLoading}
+            onOpen={handleOpenCard}
+            onToggleAudio={handleToggleAudio}
+          />
+        </View>
       );
     },
     [audio.currentSurahNumber, audio.isBuffering, audio.status, handleOpenCard, handleToggleAudio],
@@ -249,7 +275,13 @@ export function HomeScreen({
   const handleClearSearch = useCallback(() => setQuery(''), []);
 
   return (
-    <Animated.View style={[styles.root, rootStyle]}>
+    <Animated.View
+      style={[
+        styles.root,
+        rootStyle,
+        { paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
       <HomeTopBar onOpenReciters={onOpenReciters} onOpenSettings={onOpenSettings} />
 
       {status === 'loading' ? (
@@ -298,6 +330,8 @@ export function HomeScreen({
               query={query}
               onChangeQuery={setQuery}
               lastRead={lastRead}
+              bookmark={bookmark}
+              bookmarkSurah={bookmarkedSurah}
               resumeSurah={resumeSurah}
               onResume={handleResume}
               resultCount={filteredSurahs.length}
@@ -332,7 +366,7 @@ export function HomeScreen({
           }
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: insets.bottom + 150 },
+            { paddingBottom: listBottomPadding },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -353,6 +387,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topBar: {
+    width: '100%',
+    maxWidth: 800,
+    alignSelf: 'center',
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -420,6 +457,11 @@ const styles = StyleSheet.create({
   listContent: {
     paddingTop: spacing.xs,
     flexGrow: 1,
+  },
+  listColumn: {
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
   stateBox: {
     flex: 1,
