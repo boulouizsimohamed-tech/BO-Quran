@@ -56,6 +56,8 @@ export interface SettingsContextValue {
   canDecreaseFont: boolean;
   increaseFontSize: () => void;
   decreaseFontSize: () => void;
+  /** Restores the fitted (non-zoomed) default Mushaf font size. */
+  resetFontSize: () => void;
 
   /* Numeral style */
   numeralStyle: NumeralStyle;
@@ -241,6 +243,15 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const increaseFontSize = useCallback(() => changeFontSize(QURAN_FONT_SIZE.step), [changeFontSize]);
   const decreaseFontSize = useCallback(() => changeFontSize(-QURAN_FONT_SIZE.step), [changeFontSize]);
 
+  const resetFontSize = useCallback(() => {
+    const next = QURAN_FONT_SIZE.default;
+    if (fontSizeRef.current === next) return;
+    fontSizeRef.current = next;
+    setFontSize(next);
+    void setStoredFontSize(next);
+    triggerHaptic('selection');
+  }, []);
+
   const setNumeralStyle = useCallback((style: NumeralStyle) => {
     if (numeralStyleRef.current === style) return;
     numeralStyleRef.current = style;
@@ -320,6 +331,7 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       canDecreaseFont: fontSize > QURAN_FONT_SIZE.min,
       increaseFontSize,
       decreaseFontSize,
+      resetFontSize,
       numeralStyle,
       setNumeralStyle,
       lastRead,
@@ -339,6 +351,7 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       fontSize,
       increaseFontSize,
       decreaseFontSize,
+      resetFontSize,
       numeralStyle,
       setNumeralStyle,
       lastRead,

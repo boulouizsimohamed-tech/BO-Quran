@@ -36,6 +36,8 @@ export interface BottomSheetProps extends PropsWithChildren {
    * Defaults to 82% of the window height.
    */
   height?: number;
+  /** Called after the sheet has animated away, even when closed via `visible`. */
+  onAfterClose?: () => void;
 }
 
 const OPEN_SPRING = { damping: 24, stiffness: 190, mass: 0.9 } as const;
@@ -50,7 +52,7 @@ const SNAP_SPRING = { damping: 22, stiffness: 230, mass: 0.8 } as const;
  *  - backdrop tap / Android back button animate out before calling onClose
  *  - sheet surface colour interpolates with theme changes
  */
-export function BottomSheet({ visible, onClose, height, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, height, onAfterClose, children }: BottomSheetProps) {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { progress, isDark } = useTheme();
@@ -60,6 +62,8 @@ export function BottomSheet({ visible, onClose, height, children }: BottomSheetP
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
 
   const bodyHeight = height ?? Math.round(windowHeight * 0.82);
   const totalHeight = bodyHeight + insets.bottom;
@@ -91,6 +95,7 @@ export function BottomSheet({ visible, onClose, height, children }: BottomSheetP
     closingRef.current = false;
     renderedRef.current = false;
     setRendered(false);
+    onAfterCloseRef.current?.();
     if (notifyParent) onCloseRef.current();
   }, []);
 

@@ -48,7 +48,7 @@ import {
   formatSleepRemaining,
 } from '../utils/audioUi';
 import { AudioWave } from './AudioWave';
-import { OrnamentDivider, StarMark } from './Ornament';
+import { StarMark } from './Ornament';
 import { PressableScale } from './PressableScale';
 import { SeekBar } from './SeekBar';
 import { ThemedText } from './ThemedText';
@@ -146,8 +146,8 @@ export function FullPlayerModal({
   const landscape = windowWidth > windowHeight;
   const medallionSize = Math.round(
     landscape
-      ? clamp(Math.min(windowHeight * 0.48, windowWidth * 0.24), 108, 190)
-      : clamp(Math.min(windowHeight * 0.24, windowWidth * 0.54), 128, 220),
+      ? clamp(Math.min(windowHeight * 0.46, windowWidth * 0.24), 100, 180)
+      : clamp(Math.min(windowHeight * 0.22, windowWidth * 0.5), 112, 190),
   );
   const seekDisabled = status === 'loading' || status === 'idle' || isError;
   const sleepActive = audio.sleepTimer.option !== 'off';
@@ -247,8 +247,8 @@ export function FullPlayerModal({
           styles.root,
           rootStyle,
           {
-            paddingTop: insets.top + 6,
-            paddingBottom: Math.max(insets.bottom, 14) + 6,
+            paddingTop: insets.top + 4,
+            paddingBottom: Math.max(insets.bottom, 12) + 4,
             paddingLeft: insets.left,
             paddingRight: insets.right,
           },
@@ -271,6 +271,16 @@ export function FullPlayerModal({
 
         {surah && surahNumber != null ? (
           <View style={[styles.body, landscape && styles.bodyLandscape]}>
+            <ScrollView
+              style={styles.bodyScroll}
+              contentContainerStyle={[
+                styles.bodyScrollContent,
+                landscape && styles.bodyScrollContentLandscape,
+              ]}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              overScrollMode="never"
+            >
             {/* Ornate medallion */}
             <View style={[styles.medallionArea, landscape && styles.medallionAreaLandscape]}>
               <View
@@ -339,34 +349,53 @@ export function FullPlayerModal({
                       filledCenter={false}
                     />
                   </View>
-                  <ThemedText color="gold" style={styles.discLabel}>
-                    سورة
-                  </ThemedText>
-                  <ThemedText
-                    color="accent"
-                    align="center"
-                    style={[
-                      styles.discNumber,
-                      {
-                        fontSize: Math.round(medallionSize * 0.2),
-                        lineHeight: Math.round(medallionSize * 0.3),
-                      },
-                    ]}
-                  >
-                    {formatNumber(surahNumber, numeralStyle)}
-                  </ThemedText>
-                  <OrnamentDivider color={colors.gold} width={64} />
+                  <View style={[styles.discContent, { maxWidth: medallionSize * 0.66 }]}>
+                    <ThemedText
+                      color="accent"
+                      align="center"
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.62}
+                      allowFontScaling={false}
+                      style={[
+                        styles.discSurahName,
+                        {
+                          fontSize: clamp(Math.round(medallionSize * 0.105), 12, 21),
+                          lineHeight: clamp(Math.round(medallionSize * 0.155), 18, 30),
+                        },
+                      ]}
+                    >
+                      سورة {surah.name}
+                    </ThemedText>
+                    <View
+                      style={[
+                        styles.discRule,
+                        {
+                          width: Math.round(medallionSize * 0.2),
+                          backgroundColor: colors.gold,
+                        },
+                      ]}
+                    />
+                    <ThemedText
+                      color="gold"
+                      align="center"
+                      allowFontScaling={false}
+                      style={[
+                        styles.discNumber,
+                        {
+                          fontSize: clamp(Math.round(medallionSize * 0.082), 10, 16),
+                          lineHeight: clamp(Math.round(medallionSize * 0.115), 14, 22),
+                        },
+                      ]}
+                    >
+                      {formatNumber(surahNumber, numeralStyle)}
+                    </ThemedText>
+                  </View>
                 </Animated.View>
               </View>
             </View>
 
-            <ScrollView
-              style={[styles.details, landscape && styles.detailsLandscape]}
-              contentContainerStyle={styles.detailsContent}
-              showsVerticalScrollIndicator={false}
-              bounces={false}
-              overScrollMode="never"
-            >
+            <View style={[styles.details, landscape && styles.detailsLandscape]}>
             {/* Surah + reciter */}
             <View style={styles.infoBlock}>
               <ThemedText
@@ -700,6 +729,7 @@ export function FullPlayerModal({
                 </PressableScale>
               </View>
             </View>
+            </View>
             </ScrollView>
           </View>
         ) : (
@@ -728,16 +758,16 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 800,
     alignSelf: 'center',
-    height: 46,
+    height: 42,
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
   },
   headerButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -748,22 +778,36 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   headerSpacer: {
-    width: 40,
+    width: 38,
   },
   body: {
     flex: 1,
     width: '100%',
     maxWidth: 480,
     alignSelf: 'center',
-    paddingHorizontal: spacing['2xl'],
+    paddingHorizontal: spacing.xl,
   },
   bodyLandscape: {
+    maxWidth: 900,
+    paddingHorizontal: spacing.lg,
+  },
+  bodyScroll: {
+    flex: 1,
+    alignSelf: 'stretch',
+  },
+  bodyScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.md,
+  },
+  bodyScrollContentLandscape: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: 900,
-    gap: spacing.xl,
-    paddingHorizontal: spacing.xl,
+    gap: spacing.lg,
+    paddingTop: 0,
+    paddingBottom: spacing.xs,
   },
   medallionArea: {
     alignItems: 'center',
@@ -771,20 +815,17 @@ const styles = StyleSheet.create({
   },
   medallionAreaLandscape: {
     marginBottom: 0,
+    flexShrink: 0,
   },
   details: {
-    flex: 1,
+    width: '100%',
     alignSelf: 'stretch',
-  },
-  detailsContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingBottom: spacing.sm,
   },
   detailsLandscape: {
     flex: 1,
     maxWidth: 430,
     minWidth: 0,
+    alignSelf: 'auto',
   },
   glow: {
     position: 'absolute',
@@ -805,40 +846,55 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     opacity: 0.14,
   },
-  discLabel: {
-    fontFamily: fontFamily.semibold,
-    fontSize: 12,
-    lineHeight: 18,
-    letterSpacing: 0.4,
+  discContent: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  discSurahName: {
+    fontFamily: fontFamily.bold,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+    includeFontPadding: false,
+    flexShrink: 1,
+  },
+  discRule: {
+    height: 1.5,
+    borderRadius: 1,
+    opacity: 0.7,
+    marginVertical: 4,
   },
   discNumber: {
-    fontFamily: fontFamily.extrabold,
+    fontFamily: fontFamily.bold,
+    writingDirection: 'ltr',
     includeFontPadding: false,
+    opacity: 0.9,
   },
   infoBlock: {
     alignItems: 'center',
   },
   surahName: {
     fontFamily: fontFamily.bold,
-    fontSize: 26,
-    lineHeight: 40,
+    fontSize: 23,
+    lineHeight: 34,
   },
   surahNameLandscape: {
-    fontSize: 22,
-    lineHeight: 34,
+    fontSize: 20,
+    lineHeight: 30,
   },
   reciterRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: 2,
+    marginTop: 0,
     maxWidth: '100%',
   },
   reciterName: {
     fontFamily: fontFamily.medium,
-    fontSize: 13.5,
-    lineHeight: 22,
+    fontSize: 13,
+    lineHeight: 20,
     flexShrink: 1,
   },
   dot: {
@@ -855,26 +911,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    minHeight: 26,
-    marginTop: spacing.sm,
+    gap: 8,
+    minHeight: 22,
+    marginTop: spacing.xs,
   },
   statusRowLandscape: {
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
   statusText: {
     fontFamily: fontFamily.semibold,
-    fontSize: 13,
-    lineHeight: 22,
+    fontSize: 12.5,
+    lineHeight: 20,
   },
   errorBox: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: spacing.sm,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
+    paddingVertical: spacing.sm,
     borderRadius: radius.lg,
     borderWidth: 1,
   },
@@ -903,7 +959,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   seekWrap: {
-    marginTop: spacing.xs,
+    marginTop: 0,
   },
   seekWrapLandscape: {
     marginTop: 0,
@@ -913,57 +969,57 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
   },
   controlsLandscape: {
     gap: 8,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
   skipButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   skipButtonLandscape: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
+  seekButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
-  },
-  seekButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   seekButtonLandscape: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
   mainButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mainButtonLandscape: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
   },
   mainPlayGlyph: {
     marginLeft: 4,
   },
   options: {
-    marginTop: spacing.md,
-    gap: 10,
+    marginTop: spacing.sm,
+    gap: 8,
   },
   optionGroup: {
-    gap: 5,
+    gap: 3,
   },
   optionHeader: {
     flexDirection: 'row-reverse',
@@ -973,36 +1029,36 @@ const styles = StyleSheet.create({
   },
   optionLabel: {
     fontFamily: fontFamily.semibold,
-    fontSize: 11.5,
-    lineHeight: 18,
+    fontSize: 11,
+    lineHeight: 17,
   },
   chipRow: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
   },
   chip: {
-    minHeight: 34,
-    paddingHorizontal: 13,
+    minHeight: 32,
+    paddingHorizontal: 12,
     borderRadius: radius.pill,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chipCompact: {
-    minHeight: 30,
+    minHeight: 28,
     paddingHorizontal: 10,
   },
   chipText: {
     fontFamily: fontFamily.semibold,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
   },
   chipTextCompact: {
-    fontSize: 11.5,
-    lineHeight: 17,
+    fontSize: 11,
+    lineHeight: 16,
   },
   countdownBadge: {
     flexDirection: 'row-reverse',
@@ -1023,7 +1079,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 8,
-    marginTop: 4,
+    marginTop: 2,
   },
   actionButton: {
     flex: 1,
@@ -1031,7 +1087,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 40,
+    height: 38,
     borderRadius: radius.md,
     borderWidth: 1.2,
   },

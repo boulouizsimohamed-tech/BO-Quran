@@ -15,7 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useAudioProgress, useAudioState } from '../context/AudioContext';
 import { useSettings } from '../context/SettingsContext';
-import { fontFamily, radius, spacing, useTheme } from '../theme';
+import { fontFamily, useTheme } from '../theme';
 import { clamp, formatNumber, formatTime } from '../utils/format';
 import { triggerHaptic } from '../utils/haptics';
 import { ThemedText } from './ThemedText';
@@ -29,16 +29,21 @@ export interface SeekBarProps {
 
 const THUMB_SIZE = 18;
 const TRACK_HEIGHT = 6;
+const TRACK_INSET = THUMB_SIZE / 2;
 const SKIP_STEP_MS = 10_000;
 
 /**
- * Smooth, RTL-aware audio scrubber.
+ * Smooth, left-to-right audio scrubber (time always advances left → right,
+ * even inside the RTL interface).
  *
- *  - the track fills from the right toward the left
- *  - the whole bar is a pan surface: tap anywhere to jump, or drag the thumb
- *  - all drag math runs on the UI thread; only the commit crosses to JS
+ *  - the elapsed label sits on the left and the total duration on the right
+ *  - the track fills from the left edge toward the right
+ *  - tap anywhere on the bar to jump, or drag the thumb: pan math is LTR and
+ *    runs entirely on the UI thread, only the commit crosses to JS
  *  - while dragging, the elapsed label previews the target second without
  *    forcing React re-renders faster than once per second
+ *  - the hit area is a comfortable 40dp tall and padded horizontally so the
+ *    thumb never clips at either end
  *  - accessible as an adjustable control (increment / decrement ±10s)
  */
 export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
@@ -80,7 +85,10 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
   }, [duration, progress, ratio, ratioSV]);
 
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
-    setTrackWidth(event.nativeEvent.layout.width);
+    // The touch area includes half a thumb of horizontal breathing room on
+    // each side; the usable track is the remaining width.
+    const usable = Math.max(0, event.nativeEvent.layout.width - TRACK_INSET * 2);
+    setTrackWidth(usable);
   }, []);
 
   /* ----------------------------- JS callbacks ---------------------------- */
@@ -113,20 +121,21 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
     progress.value = withTiming(ratioSV.value, { duration: 180, easing: Easing.out(Easing.quad) });
   }, [lastPreviewSecond, progress, ratioSV]);
 
-  /* ------------------------------- Gesture ------------------------------- */
+  /* ------------------------------- Gestures ------------------------------ */
   const seekable = !disabled && duration > 0 && trackWidth > 0;
 
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
         .enabled(seekable)
-        .minDistance(0)
-        .onBegin((event) => {
+        .activeOffsetX([-2, 2])
+        .failOffsetY([-14, 14])
+        .onStart((event) => {
           'worklet';
           const width = widthSV.value;
           if (width <= 0) return;
-          // RTL: the start of the track is on the right edge.
-          const startRatio = Math.min(Math.max((width - event.x) / width, 0), 1);
+          // LTR: the start of the track is on the left edge.
+          const startRatio = Math.min(Math.max((event.x - TRACK_INSET) / width, 0), 1);
           dragStartSV.value = startRatio;
           dragRatioSV.value = startRatio;
           dragging.value = 1;
@@ -143,9 +152,9 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
           'worklet';
           const width = widthSV.value;
           if (width <= 0) return;
-          // Dragging left (negative translationX) advances playback.
+          // Dragging right (positive translationX) advances playback.
           const nextRatio = Math.min(
-            Math.max(dragStartSV.value - event.translationX / width, 0),
+            Math.max(dragStartSV.value + event.translationX / width, 0),
             1,
           );
           dragRatioSV.value = nextRatio;
@@ -160,6 +169,9 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
         })
         .onEnd((_event, success) => {
           'worklet';
+          // Only the activated drag commits here; a plain tap is handled by
+          // the tap gesture below.
+          if (dragging.value !== 1) return;
           if (success) {
             // Update the displayed ratio immediately so releasing the thumb
             // never flashes back to the previous position.
@@ -190,6 +202,27 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
     ],
   );
 
+  const tapGesture = useMemo(
+    () =>
+      Gesture.Tap()
+        .enabled(seekable)
+        .maxDuration(450)
+        .maxDistance(12)
+        .onEnd((event, success) => {
+          'worklet';
+          const width = widthSV.value;
+          if (!success || width <= 0) return;
+          const target = Math.min(Math.max((event.x - TRACK_INSET) / width, 0), 1);
+          runOnJS(commitSeek)(target);
+        }),
+    [commitSeek, seekable, widthSV],
+  );
+
+  const composedGesture = useMemo(
+    () => Gesture.Exclusive(panGesture, tapGesture),
+    [panGesture, tapGesture],
+  );
+
   /* --------------------------- Animated styles --------------------------- */
   const fillStyle = useAnimatedStyle(() => {
     const value = dragging.value === 1 ? dragRatioSV.value : progress.value;
@@ -198,7 +231,7 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
 
   const thumbStyle = useAnimatedStyle(() => {
     const value = dragging.value === 1 ? dragRatioSV.value : progress.value;
-    const translateX = (1 - value) * widthSV.value - THUMB_SIZE / 2;
+    const translateX = value * widthSV.value - THUMB_SIZE / 2;
     return { transform: [{ translateX }, { scale: thumbScale.value }] };
   });
 
@@ -217,9 +250,10 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
 
   return (
     <View style={styles.container}>
-      <GestureDetector gesture={panGesture}>
+      <GestureDetector gesture={composedGesture}>
         <View
           style={[styles.touchArea, compact && styles.touchAreaCompact]}
+          onLayout={handleLayout}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel="شريط التقدّم في التلاوة"
@@ -244,7 +278,7 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
           ]}
           onAccessibilityAction={handleAccessibilityAction}
         >
-          <View style={styles.track} onLayout={handleLayout}>
+          <View style={styles.track}>
             <View style={[styles.trackBackground, { backgroundColor: colors.border }]} />
             <Animated.View
               pointerEvents="none"
@@ -274,11 +308,14 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
       <View style={[styles.labels, compact && styles.labelsCompact]}>
         <ThemedText
           color="textSecondary"
-          style={[styles.time, compact && styles.timeCompact]}
+          style={[styles.time, styles.timeStart, compact && styles.timeCompact]}
         >
           {formatTime(displayMillis, numeralStyle)}
         </ThemedText>
-        <ThemedText color="textMuted" style={[styles.time, compact && styles.timeCompact]}>
+        <ThemedText
+          color="textMuted"
+          style={[styles.time, styles.timeEnd, compact && styles.timeCompact]}
+        >
           {formatTime(duration, numeralStyle)}
         </ThemedText>
       </View>
@@ -289,17 +326,20 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+    direction: 'ltr',
   },
   touchArea: {
-    paddingVertical: 14,
+    minHeight: 40,
+    paddingVertical: 8,
     justifyContent: 'center',
   },
   touchAreaCompact: {
-    paddingVertical: 9,
+    minHeight: 32,
+    paddingVertical: 4,
   },
   track: {
     height: TRACK_HEIGHT,
-    width: '100%',
+    marginHorizontal: TRACK_INSET,
     justifyContent: 'center',
   },
   trackBackground: {
@@ -315,7 +355,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: 0,
+    left: 0,
     borderRadius: TRACK_HEIGHT / 2,
   },
   thumb: {
@@ -333,14 +373,15 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   labels: {
-    flexDirection: 'row-reverse',
+    flexDirection: 'row',
+    direction: 'ltr',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: -4,
+    marginTop: -2,
     paddingHorizontal: 2,
   },
   labelsCompact: {
-    marginTop: -2,
+    marginTop: -1,
     paddingHorizontal: 0,
   },
   time: {
@@ -349,6 +390,12 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     letterSpacing: 0.3,
     writingDirection: 'ltr',
+  },
+  timeStart: {
+    textAlign: 'left',
+  },
+  timeEnd: {
+    textAlign: 'right',
   },
   timeCompact: {
     fontSize: 10.5,

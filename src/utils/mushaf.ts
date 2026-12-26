@@ -78,6 +78,25 @@ export function getPageMeta(pageIndex: number): MushafPageMeta {
   };
 }
 
+/** Zero-based page index where a surah opens (page containing its first verse). */
+export function getSurahStartPageIndex(surahNumber: number): number {
+  return getPageIndexForVerse(clamp(Math.round(surahNumber), 1, 114), 1);
+}
+
+/** Zero-based page index where a juz (1..30) starts. */
+export function getJuzStartPageIndex(juz: number): number {
+  const target = clamp(Math.round(juz), 1, 30);
+  const index = MUSHAF_PAGE_JUZ.findIndex((value) => value >= target);
+  return index >= 0 ? index : 0;
+}
+
+/** Zero-based page index where a hizb (1..60) starts. */
+export function getHizbStartPageIndex(hizb: number): number {
+  const target = clamp(Math.round(hizb), 1, 60);
+  const index = MUSHAF_PAGE_HIZB.findIndex((value) => value >= target);
+  return index >= 0 ? index : 0;
+}
+
 /**
  * Resolves the Mushaf page to open for a route request. A saved page hint is
  * honored only when it still matches the verse, so older bookmarks saved with

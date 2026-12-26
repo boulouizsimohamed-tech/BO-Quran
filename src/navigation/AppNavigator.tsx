@@ -149,6 +149,7 @@ export function AppNavigator() {
             startAyah={route.startAyah}
             startPageIndex={route.startPageIndex}
             onBack={goHome}
+            onOpenPlayer={openFullPlayer}
           />
         </Animated.View>
       ) : null}
