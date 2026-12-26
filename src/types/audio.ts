@@ -26,3 +26,12 @@ export interface ReciterCache {
 }
 
 export type AudioStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
+
+/** What happens when a surah finishes. */
+export type RepeatMode = 'auto' | 'repeat-one' | 'stop';
+
+/** Available playback speeds for the recitation. */
+export type PlaybackRate = 0.75 | 1 | 1.25 | 1.5 | 2;
+
+/** Sleep timer choice: off, a number of minutes, or the end of the surah. */
+export type SleepTimerOption = 'off' | 10 | 15 | 30 | 45 | 60 | 'end-of-surah';

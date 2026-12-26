@@ -6,7 +6,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import Animated, {
   interpolate,
@@ -26,10 +26,14 @@ import {
   layout,
   lightColors,
   radius,
-  spacing,
   useTheme,
 } from '../theme';
 import { findNextAvailableSurah, findPreviousAvailableSurah } from '../services/audioService';
+import {
+  formatPlaybackRate,
+  formatSleepRemaining,
+} from '../utils/audioUi';
+import { formatNumber } from '../utils/format';
 import { AudioWave } from './AudioWave';
 import { PlayerProgressBar } from './PlayerProgressBar';
 import { PressableScale } from './PressableScale';
@@ -69,7 +73,7 @@ export function MiniPlayer({ onOpen, onNext, onPrevious }: MiniPlayerProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, isDark, progress } = useTheme();
   const audio = useAudioState();
-  const { reciter } = useSettings();
+  const { reciter, numeralStyle } = useSettings();
   const { data } = useQuran();
 
   const compact = windowWidth > windowHeight;
@@ -82,6 +86,16 @@ export function MiniPlayer({ onOpen, onNext, onPrevious }: MiniPlayerProps) {
   const isActivelyPlaying = isPlaying && !audio.isBuffering;
   const isLoading = status === 'loading' || (isPlaying && audio.isBuffering);
   const isError = status === 'error';
+  const seekDisabled = isLoading || isError;
+
+  const sleepActive = audio.sleepTimer.option !== 'off';
+  const sleepBadgeLabel =
+    audio.sleepTimer.option === 'end-of-surah'
+      ? 'نهاية'
+      : formatSleepRemaining(audio.sleepTimer.remainingMillis, numeralStyle);
+  const rateBadgeLabel =
+    audio.playbackRate !== 1 ? formatPlaybackRate(audio.playbackRate, numeralStyle) : null;
+  const showRepeatBadge = audio.repeatMode !== 'auto' && !compact;
 
   const canGoPrevious =
     surahNumber != null && findPreviousAvailableSurah(reciter, surahNumber) != null;
@@ -154,13 +168,69 @@ export function MiniPlayer({ onOpen, onNext, onPrevious }: MiniPlayerProps) {
         <ThemedText numberOfLines={1} style={[styles.surahName, compact && styles.surahNameCompact]}>
           {surah ? surah.name : 'سورة'}
         </ThemedText>
-        <ThemedText
-          color={isError ? 'error' : 'textMuted'}
-          numberOfLines={1}
-          style={[styles.subtitle, compact && styles.subtitleCompact]}
-        >
-          {isError ? 'تعذّر التشغيل — أعد المحاولة' : reciter.name}
-        </ThemedText>
+        <View style={styles.subtitleRow}>
+          <ThemedText
+            color={isError ? 'error' : 'textMuted'}
+            numberOfLines={1}
+            style={[styles.subtitle, compact && styles.subtitleCompact]}
+          >
+            {isError ? 'تعذّر التشغيل — أعد المحاولة' : reciter.name}
+          </ThemedText>
+          {sleepActive ? (
+            <View
+              style={[
+                styles.miniBadge,
+                { backgroundColor: colors.goldSoft, borderColor: colors.gold },
+              ]}
+              accessibilityLabel={
+                audio.sleepTimer.option === 'end-of-surah'
+                  ? 'مؤقّت النوم حتى نهاية السورة'
+                  : `مؤقّت النوم ${sleepBadgeLabel}`
+              }
+            >
+              <Ionicons name="timer-outline" size={9} color={colors.gold} />
+              <ThemedText
+                color="gold"
+                style={[styles.miniBadgeText, compact && styles.miniBadgeTextCompact]}
+              >
+                {sleepBadgeLabel}
+              </ThemedText>
+            </View>
+          ) : null}
+          {rateBadgeLabel ? (
+            <View
+              style={[
+                styles.miniBadge,
+                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+              ]}
+              accessibilityLabel={`سرعة التلاوة ${rateBadgeLabel}`}
+            >
+              <ThemedText
+                color="accent"
+                style={[styles.miniBadgeText, compact && styles.miniBadgeTextCompact]}
+              >
+                {rateBadgeLabel}
+              </ThemedText>
+            </View>
+          ) : null}
+          {showRepeatBadge ? (
+            <View
+              style={[
+                styles.miniBadge,
+                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+              ]}
+              accessibilityLabel={
+                audio.repeatMode === 'repeat-one' ? 'تكرار السورة' : 'إيقاف بعد السورة'
+              }
+            >
+              <Ionicons
+                name={audio.repeatMode === 'repeat-one' ? 'repeat' : 'stop-circle-outline'}
+                size={10}
+                color={colors.accent}
+              />
+            </View>
+          ) : null}
+        </View>
       </View>
     </PressableScale>
   );
@@ -181,8 +251,30 @@ export function MiniPlayer({ onOpen, onNext, onPrevious }: MiniPlayerProps) {
         {/* RTL: "previous" points to the right. */}
         <Ionicons
           name="play-skip-forward"
-          size={compact ? 17 : 19}
+          size={compact ? 15 : 17}
           color={colors.textSecondary}
+        />
+      </PressableScale>
+
+      <PressableScale
+        onPress={() => void audio.seekBy(-10_000)}
+        disabled={seekDisabled}
+        scaleTo={0.84}
+        haptic="light"
+        hitSlop={5}
+        style={[
+          styles.seekByButton,
+          compact && styles.seekByButtonCompact,
+          { opacity: seekDisabled ? 0.3 : 1 },
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={`إرجاع ${formatNumber(10, numeralStyle)} ثوانٍ`}
+        accessibilityState={{ disabled: seekDisabled }}
+      >
+        <MaterialCommunityIcons
+          name="rewind-10"
+          size={compact ? 19 : 21}
+          color={colors.accent}
         />
       </PressableScale>
 
@@ -211,6 +303,28 @@ export function MiniPlayer({ onOpen, onNext, onPrevious }: MiniPlayerProps) {
             style={playIcon === 'play' ? styles.playGlyph : undefined}
           />
         )}
+      </PressableScale>
+
+      <PressableScale
+        onPress={() => void audio.seekBy(10_000)}
+        disabled={seekDisabled}
+        scaleTo={0.84}
+        haptic="light"
+        hitSlop={5}
+        style={[
+          styles.seekByButton,
+          compact && styles.seekByButtonCompact,
+          { opacity: seekDisabled ? 0.3 : 1 },
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={`تقديم ${formatNumber(10, numeralStyle)} ثوانٍ`}
+        accessibilityState={{ disabled: seekDisabled }}
+      >
+        <MaterialCommunityIcons
+          name="fast-forward-10"
+          size={compact ? 19 : 21}
+          color={colors.accent}
+        />
       </PressableScale>
 
       <PressableScale
@@ -402,52 +516,91 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 20,
   },
+  subtitleRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: '100%',
+    minWidth: 0,
+  },
   subtitle: {
     fontFamily: fontFamily.medium,
     fontSize: 11,
     lineHeight: 17,
     textAlign: 'right',
+    flexShrink: 1,
   },
   subtitleCompact: {
     fontSize: 10.5,
     lineHeight: 15,
   },
+  miniBadge: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 2,
+    height: 17,
+    paddingHorizontal: 5,
+    borderRadius: radius.pill,
+    borderWidth: 0.8,
+    flexShrink: 0,
+  },
+  miniBadgeText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 9.5,
+    lineHeight: 13,
+    writingDirection: 'rtl',
+  },
+  miniBadgeTextCompact: {
+    fontSize: 9,
+    lineHeight: 12,
+  },
   skipButton: {
-    width: 34,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  skipButtonCompact: {
-    width: 28,
-    height: 36,
-  },
-  playButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginHorizontal: 2,
-    flexShrink: 0,
-  },
-  playButtonCompact: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    marginHorizontal: 1,
-  },
-  closeButton: {
-    width: 30,
+    width: 29,
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  closeButtonCompact: {
-    width: 26,
+  skipButtonCompact: {
+    width: 24,
     height: 34,
+  },
+  seekByButton: {
+    width: 29,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  seekByButtonCompact: {
+    width: 24,
+    height: 34,
+  },
+  playButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 1,
+    flexShrink: 0,
+  },
+  playButtonCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    marginHorizontal: 1,
+  },
+  closeButton: {
+    width: 27,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  closeButtonCompact: {
+    width: 23,
+    height: 32,
   },
   playGlyph: {
     marginLeft: 2,

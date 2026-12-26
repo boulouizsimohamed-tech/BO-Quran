@@ -8,6 +8,7 @@ import Animated, {
   useAnimatedStyle,
 } from 'react-native-reanimated';
 import type { Surah } from '../types';
+import { useSettings } from '../context/SettingsContext';
 import {
   cardShadow,
   fontFamily,
@@ -44,6 +45,7 @@ function SurahCardComponent({
   onToggleAudio,
 }: SurahCardProps) {
   const { colors, isDark } = useTheme();
+  const { numeralStyle } = useSettings();
   const surface = useThemeColor('surface');
   const accentSoft = useThemeColor('accentSoft');
   const border = useThemeColor('border');
@@ -74,7 +76,7 @@ function SurahCardComponent({
           haptic="light"
           onPress={() => onOpen(surah.number)}
           accessibilityRole="button"
-          accessibilityLabel={`سورة ${surah.name}، ${surah.revelationLabel}، ${formatVerseCount(surah.verseCount)}`}
+          accessibilityLabel={`سورة ${surah.name}، ${surah.revelationLabel}، ${formatVerseCount(surah.verseCount, numeralStyle)}`}
           accessibilityHint="اضغط لفتح السورة للقراءة"
         >
           <SurahBadge number={surah.number} active={isActiveTrack} />
@@ -88,7 +90,7 @@ function SurahCardComponent({
               </ThemedText>
               <View style={[styles.dot, { backgroundColor: colors.borderStrong }]} />
               <ThemedText color="textMuted" style={styles.verses}>
-                {formatVerseCount(surah.verseCount)}
+                {formatVerseCount(surah.verseCount, numeralStyle)}
               </ThemedText>
             </View>
           </View>

@@ -29,7 +29,7 @@ import {
   useThemeColor,
 } from '../theme';
 import type { Surah } from '../types';
-import { clamp, normalizeArabic, toWesternDigits } from '../utils/format';
+import { clamp, formatNumber, normalizeArabic, toWesternDigits } from '../utils/format';
 import { triggerHaptic } from '../utils/haptics';
 import { HomeHeader } from '../components/HomeHeader';
 import { HomeSkeleton } from '../components/Skeleton';
@@ -165,7 +165,7 @@ export function HomeScreen({
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { status, data, error, reload } = useQuran();
-  const { lastRead, bookmark } = useSettings();
+  const { lastRead, bookmark, numeralStyle } = useSettings();
   const audio = useAudioState();
 
   const compactLandscape = windowWidth > windowHeight;
@@ -347,7 +347,8 @@ export function HomeScreen({
                 لا توجد سورة مطابقة
               </ThemedText>
               <ThemedText color="textMuted" align="center" style={styles.stateText}>
-                جرّب البحث باسم السورة أو برقمها، مثل «الكهف» أو «١٨»
+                جرّب البحث باسم السورة أو برقمها، مثل «الكهف» أو «
+                {formatNumber(18, numeralStyle)}»
               </ThemedText>
               <PressableScale
                 onPress={handleClearSearch}

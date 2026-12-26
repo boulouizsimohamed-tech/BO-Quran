@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, G, Line, Rect } from 'react-native-svg';
+import { useSettings } from '../context/SettingsContext';
 import { fontFamily, useTheme } from '../theme';
-import { toArabicDigits } from '../utils/format';
+import { formatNumber } from '../utils/format';
 import { ThemedText } from './ThemedText';
 
 /* -------------------------------------------------------------------------- */
@@ -96,6 +97,7 @@ export interface SurahBadgeProps {
 
 export function SurahBadge({ number, size = 48, active = false }: SurahBadgeProps) {
   const { colors } = useTheme();
+  const { numeralStyle } = useSettings();
   const fill = active ? colors.accent : colors.accentSoft;
   const stroke = active ? colors.accent : colors.gold;
   const textColor = active ? 'onAccent' : 'accent';
@@ -151,7 +153,7 @@ export function SurahBadge({ number, size = 48, active = false }: SurahBadgeProp
           marginTop: -1,
         }}
       >
-        {toArabicDigits(number)}
+        {formatNumber(number, numeralStyle)}
       </ThemedText>
     </View>
   );

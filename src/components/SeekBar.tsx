@@ -14,8 +14,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useAudioProgress, useAudioState } from '../context/AudioContext';
+import { useSettings } from '../context/SettingsContext';
 import { fontFamily, radius, spacing, useTheme } from '../theme';
-import { clamp, formatTime } from '../utils/format';
+import { clamp, formatNumber, formatTime } from '../utils/format';
 import { triggerHaptic } from '../utils/haptics';
 import { ThemedText } from './ThemedText';
 
@@ -42,6 +43,7 @@ const SKIP_STEP_MS = 10_000;
  */
 export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
   const { colors } = useTheme();
+  const { numeralStyle } = useSettings();
   const { positionMillis, durationMillis } = useAudioProgress();
   const { seekTo } = useAudioState();
 
@@ -225,11 +227,20 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
             min: 0,
             max: duration || 0,
             now: Math.min(positionMillis, duration || positionMillis),
-            text: `${formatTime(displayMillis)} من ${formatTime(duration)}`,
+            text: `${formatTime(displayMillis, numeralStyle)} من ${formatTime(
+              duration,
+              numeralStyle,
+            )}`,
           }}
           accessibilityActions={[
-            { name: 'increment', label: 'تقديم ١٠ ثوانٍ' },
-            { name: 'decrement', label: 'إرجاع ١٠ ثوانٍ' },
+            {
+              name: 'increment',
+              label: `تقديم ${formatNumber(10, numeralStyle)} ثوانٍ`,
+            },
+            {
+              name: 'decrement',
+              label: `إرجاع ${formatNumber(10, numeralStyle)} ثوانٍ`,
+            },
           ]}
           onAccessibilityAction={handleAccessibilityAction}
         >
@@ -265,10 +276,10 @@ export function SeekBar({ disabled = false, compact = false }: SeekBarProps) {
           color="textSecondary"
           style={[styles.time, compact && styles.timeCompact]}
         >
-          {formatTime(displayMillis)}
+          {formatTime(displayMillis, numeralStyle)}
         </ThemedText>
         <ThemedText color="textMuted" style={[styles.time, compact && styles.timeCompact]}>
-          {formatTime(duration)}
+          {formatTime(duration, numeralStyle)}
         </ThemedText>
       </View>
     </View>

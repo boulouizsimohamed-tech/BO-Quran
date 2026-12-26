@@ -107,6 +107,19 @@ export function AppNavigator() {
   const openFullPlayer = useCallback(() => setFullPlayerOpen(true), []);
   const closeFullPlayer = useCallback(() => setFullPlayerOpen(false), []);
 
+  const openRecitersFromPlayer = useCallback(() => {
+    setFullPlayerOpen(false);
+    setReciterSheetOpen(true);
+  }, []);
+
+  const readSurahFromPlayer = useCallback(
+    (surahNumber: number) => {
+      setFullPlayerOpen(false);
+      openSurah(surahNumber, 1);
+    },
+    [openSurah],
+  );
+
   const overlayActive = route.name !== 'home';
 
   return (
@@ -158,6 +171,8 @@ export function AppNavigator() {
         onClose={closeFullPlayer}
         onNext={next}
         onPrevious={previous}
+        onOpenReciters={openRecitersFromPlayer}
+        onReadSurah={readSurahFromPlayer}
       />
 
       <ReciterSheet visible={reciterSheetOpen} onClose={closeReciterSheet} />

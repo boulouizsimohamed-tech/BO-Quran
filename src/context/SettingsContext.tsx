@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import type {
   LastRead,
+  NumeralStyle,
   ReadingBookmark,
   ReadingBookmarkInput,
   Reciter,
@@ -26,12 +27,14 @@ import {
   getStoredBookmark,
   getStoredFontSize,
   getStoredLastRead,
+  getStoredNumeralStyle,
   getStoredRecitersCache,
   getStoredSelectedReciter,
   removeStoredBookmark,
   setStoredBookmark,
   setStoredFontSize,
   setStoredLastRead,
+  setStoredNumeralStyle,
   setStoredRecitersCache,
   setStoredSelectedReciter,
 } from '../services/storageService';
@@ -53,6 +56,10 @@ export interface SettingsContextValue {
   canDecreaseFont: boolean;
   increaseFontSize: () => void;
   decreaseFontSize: () => void;
+
+  /* Numeral style */
+  numeralStyle: NumeralStyle;
+  setNumeralStyle: (style: NumeralStyle) => void;
 
   /* Last read position */
   lastRead: LastRead | null;
@@ -86,6 +93,9 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const [fontSize, setFontSize] = useState<number>(QURAN_FONT_SIZE.default);
   const fontSizeRef = useRef<number>(QURAN_FONT_SIZE.default);
 
+  const [numeralStyle, setNumeralStyleState] = useState<NumeralStyle>('eastern');
+  const numeralStyleRef = useRef<NumeralStyle>('eastern');
+
   const [lastRead, setLastReadState] = useState<LastRead | null>(null);
   const lastReadRef = useRef<LastRead | null>(null);
 
@@ -110,9 +120,10 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     let cancelled = false;
 
     (async () => {
-      const [storedFont, storedLastRead, storedBookmark, storedReciter, cached] =
+      const [storedFont, storedNumeralStyle, storedLastRead, storedBookmark, storedReciter, cached] =
         await Promise.all([
           getStoredFontSize(),
+          getStoredNumeralStyle(),
           getStoredLastRead(),
           getStoredBookmark(),
           getStoredSelectedReciter(),
@@ -123,6 +134,11 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       if (storedFont !== null) {
         fontSizeRef.current = storedFont;
         setFontSize(storedFont);
+      }
+
+      if (storedNumeralStyle !== null) {
+        numeralStyleRef.current = storedNumeralStyle;
+        setNumeralStyleState(storedNumeralStyle);
       }
 
       if (storedLastRead) {
@@ -225,6 +241,14 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const increaseFontSize = useCallback(() => changeFontSize(QURAN_FONT_SIZE.step), [changeFontSize]);
   const decreaseFontSize = useCallback(() => changeFontSize(-QURAN_FONT_SIZE.step), [changeFontSize]);
 
+  const setNumeralStyle = useCallback((style: NumeralStyle) => {
+    if (numeralStyleRef.current === style) return;
+    numeralStyleRef.current = style;
+    setNumeralStyleState(style);
+    void setStoredNumeralStyle(style);
+    triggerHaptic('selection');
+  }, []);
+
   const setLastRead = useCallback((entry: LastReadInput) => {
     const surahNumber = clamp(Math.round(entry.surahNumber), 1, 114);
     const ayahNumber = Math.max(1, Math.round(entry.ayahNumber));
@@ -296,6 +320,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       canDecreaseFont: fontSize > QURAN_FONT_SIZE.min,
       increaseFontSize,
       decreaseFontSize,
+      numeralStyle,
+      setNumeralStyle,
       lastRead,
       setLastRead,
       bookmark,
@@ -313,6 +339,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       fontSize,
       increaseFontSize,
       decreaseFontSize,
+      numeralStyle,
+      setNumeralStyle,
       lastRead,
       setLastRead,
       bookmark,

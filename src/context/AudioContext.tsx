@@ -8,7 +8,13 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import type { AudioStatus, Reciter } from '../types';
+import type {
+  AudioStatus,
+  PlaybackRate,
+  Reciter,
+  RepeatMode,
+  SleepTimerOption,
+} from '../types';
 import { useQuran } from './QuranContext';
 import { useSettings } from './SettingsContext';
 import {
@@ -31,6 +37,14 @@ export interface PlaySurahOptions {
   forceReload?: boolean;
 }
 
+export interface SleepTimerState {
+  option: SleepTimerOption;
+  /** Wall-clock timestamp when a minute-based timer fires (null otherwise). */
+  endsAt: number | null;
+  /** Milliseconds left for a minute-based timer (null when not a countdown). */
+  remainingMillis: number | null;
+}
+
 export interface AudioStateValue {
   status: AudioStatus;
   currentSurahNumber: number | null;
@@ -38,6 +52,15 @@ export interface AudioStateValue {
   error: string | null;
   /** True while the player is buffering (includes mid-stream stalls). */
   isBuffering: boolean;
+  /** Selected playback speed (0.75x – 2x). */
+  playbackRate: PlaybackRate;
+  setPlaybackRate: (rate: PlaybackRate) => void;
+  /** What happens when the current surah finishes. */
+  repeatMode: RepeatMode;
+  setRepeatMode: (mode: RepeatMode) => void;
+  /** Active sleep timer (off, minutes countdown, or end of surah). */
+  sleepTimer: SleepTimerState;
+  setSleepTimer: (option: SleepTimerOption) => void;
   /**
    * Starts streaming a surah with the selected reciter. If that surah is
    * already loaded, it resumes when paused instead of restarting.
@@ -51,6 +74,8 @@ export interface AudioStateValue {
   /** Moves to the previous available surah. Returns the target number, or null. */
   previous: () => number | null;
   seekTo: (positionMillis: number) => Promise<void>;
+  /** Jumps relative to the current position (e.g. ±10s), clamped to the surah. */
+  seekBy: (deltaMillis: number) => Promise<void>;
   /** Stops playback, clears lock-screen controls and hides the mini player. */
   dismiss: () => void;
 }
@@ -90,6 +115,19 @@ const INITIAL_PROGRESS: AudioProgressValue = {
   durationMillis: 0,
 };
 
+const SLEEP_OFF: SleepTimerState = {
+  option: 'off',
+  endsAt: null,
+  remainingMillis: null,
+};
+
+const PLAYBACK_RATES: readonly PlaybackRate[] = [0.75, 1, 1.25, 1.5, 2];
+
+/** How close to the end of a surah counts as a natural finish (ms). */
+const NATURAL_FINISH_MARGIN_MS = 1500;
+/** Window during which stale status snapshots from a rolled-back advance are ignored. */
+const ROLLBACK_WINDOW_MS = 2000;
+
 function secondsToMillis(seconds: number): number {
   return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0;
 }
@@ -104,9 +142,19 @@ export function AudioProvider({ children }: PropsWithChildren) {
 
   const [state, setState] = useState<InternalState>(INITIAL_STATE);
   const [progress, setProgress] = useState<AudioProgressValue>(INITIAL_PROGRESS);
+  const [playbackRate, setPlaybackRateState] = useState<PlaybackRate>(1);
+  const [repeatMode, setRepeatModeState] = useState<RepeatMode>('auto');
+  const [sleepTimer, setSleepTimerState] = useState<SleepTimerState>(SLEEP_OFF);
 
   /* ------------------------------- Refs -------------------------------- */
   const sessionRef = useRef<AudioPlaylistSession | null>(null);
+  const playbackRateRef = useRef<PlaybackRate>(1);
+  const repeatModeRef = useRef<RepeatMode>('auto');
+  const sleepOptionRef = useRef<SleepTimerOption>('off');
+  const sleepEndsAtRef = useRef<number | null>(null);
+  const sleepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rollbackRef = useRef<{ surahNumber: number; until: number } | null>(null);
+  const manualTrackChangeAtRef = useRef(0);
   const sessionReciterKeyRef = useRef<string | null>(null);
   const loadIdRef = useRef(0);
   const statusRef = useRef<AudioStatus>('idle');
@@ -164,6 +212,89 @@ export function AudioProvider({ children }: PropsWithChildren) {
     );
   }, []);
 
+  /* --------------------------- Playback options ------------------------- */
+  const clearSleepInterval = useCallback(() => {
+    if (sleepIntervalRef.current != null) {
+      clearInterval(sleepIntervalRef.current);
+      sleepIntervalRef.current = null;
+    }
+  }, []);
+
+  const applyLoopToSession = useCallback(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    // While an "end of surah" sleep timer is armed we let the track finish
+    // naturally (even in repeat-one mode) so we can stop exactly at its end.
+    const repeatSingle =
+      repeatModeRef.current === 'repeat-one' && sleepOptionRef.current !== 'end-of-surah';
+    try {
+      session.setLoopMode(repeatSingle ? 'single' : 'none');
+    } catch (error) {
+      console.warn('[AudioProvider] Failed to apply loop mode', error);
+    }
+  }, []);
+
+  const resetSleepTimerState = useCallback(
+    (restoreLoop: boolean) => {
+      clearSleepInterval();
+      sleepOptionRef.current = 'off';
+      sleepEndsAtRef.current = null;
+      setSleepTimerState(SLEEP_OFF);
+      if (restoreLoop) applyLoopToSession();
+    },
+    [applyLoopToSession, clearSleepInterval],
+  );
+
+  const isAtNaturalFinish = useCallback((): boolean => {
+    const duration = durationRef.current;
+    if (duration <= 0) return false;
+    return positionRef.current >= Math.max(0, duration - NATURAL_FINISH_MARGIN_MS);
+  }, []);
+
+  const shouldStopAtNaturalFinish = useCallback((): boolean => {
+    return repeatModeRef.current === 'stop' || sleepOptionRef.current === 'end-of-surah';
+  }, []);
+
+  /**
+   * Stops on the surah that just finished: pauses the playlist, moves back to
+   * the finished surah at its start (paused) and marks playback as ended so
+   * pressing Play restarts that surah. Used by "stop after surah" and the
+   * "end of surah" sleep timer, since ExoPlayer auto-advances playlists.
+   */
+  const rollbackNaturalFinish = useCallback(
+    (finishedSurah: number): boolean => {
+      const session = sessionRef.current;
+      if (!session) return false;
+      rollbackRef.current = {
+        surahNumber: finishedSurah,
+        until: Date.now() + ROLLBACK_WINDOW_MS,
+      };
+      commitSurah(finishedSurah);
+      // commitSurah clears the ended flag, so mark it afterwards: pressing Play
+      // must restart this surah from the beginning.
+      endedRef.current = true;
+      commitStatus('paused');
+      commitBuffering(false);
+      try {
+        void session.pause().catch((error: unknown) => {
+          console.warn('[AudioProvider] Failed to pause after surah end', error);
+        });
+      } catch (error) {
+        console.warn('[AudioProvider] Failed to pause after surah end', error);
+      }
+      try {
+        session.selectSurah(finishedSurah, { autoPlay: false });
+      } catch (error) {
+        console.warn('[AudioProvider] Failed to return to finished surah', error);
+      }
+      if (sleepOptionRef.current === 'end-of-surah') {
+        resetSleepTimerState(true);
+      }
+      return true;
+    },
+    [commitBuffering, commitStatus, commitSurah, resetSleepTimerState],
+  );
+
   /* ------------------------------ Metadata ------------------------------ */
   const buildMetadata = useCallback(
     (surahNumber: number, reciterName: string): { title: string; artist: string; albumTitle: string } => {
@@ -206,6 +337,19 @@ export function AudioProvider({ children }: PropsWithChildren) {
       // Errors are terminal for this load; stale or later updates must not overwrite them.
       if (statusRef.current === 'error') return;
 
+      // Ignore stale status snapshots from an auto-advanced track while we are
+      // rolling playback back to the surah that just finished. The guard stays
+      // active for the whole window, even after the finished surah reports in,
+      // so a delayed snapshot of the advanced track can never undo the rollback.
+      if (rollbackRef.current) {
+        const rollback = rollbackRef.current;
+        if (Date.now() >= rollback.until) {
+          rollbackRef.current = null;
+        } else if (status.surahNumber != null && status.surahNumber !== rollback.surahNumber) {
+          return;
+        }
+      }
+
       if (status.error) {
         fail(token, new AudioPlaybackError('LOAD', JSON.stringify(status.error)));
         return;
@@ -221,6 +365,15 @@ export function AudioProvider({ children }: PropsWithChildren) {
           status.currentTime > 0 ||
           status.didJustFinish)
       ) {
+        const finishedSurah = currentSurahRef.current;
+        const naturalAdvance =
+          finishedSurah != null &&
+          status.surahNumber > finishedSurah &&
+          Date.now() - manualTrackChangeAtRef.current >= 1500 &&
+          isAtNaturalFinish();
+        if (naturalAdvance && shouldStopAtNaturalFinish()) {
+          if (rollbackNaturalFinish(finishedSurah)) return;
+        }
         commitSurah(status.surahNumber);
       }
 
@@ -237,6 +390,9 @@ export function AudioProvider({ children }: PropsWithChildren) {
       if (status.didJustFinish) {
         endedRef.current = true;
         commitBuffering(false);
+        if (sleepOptionRef.current === 'end-of-surah') {
+          resetSleepTimerState(true);
+        }
         if (statusRef.current !== 'idle') {
           commitStatus('paused');
         }
@@ -262,7 +418,17 @@ export function AudioProvider({ children }: PropsWithChildren) {
         commitStatus('paused');
       }
     },
-    [commitBuffering, commitProgress, commitStatus, commitSurah, fail],
+    [
+      commitBuffering,
+      commitProgress,
+      commitStatus,
+      commitSurah,
+      fail,
+      isAtNaturalFinish,
+      resetSleepTimerState,
+      rollbackNaturalFinish,
+      shouldStopAtNaturalFinish,
+    ],
   );
 
   /* ------------------------------ Loading ------------------------------- */
@@ -280,6 +446,7 @@ export function AudioProvider({ children }: PropsWithChildren) {
       durationRef.current = 0;
       endedRef.current = false;
       bufferingRef.current = false;
+      rollbackRef.current = null;
       statusRef.current = 'loading';
       setState({ status: 'loading', currentSurahNumber: surahNumber, error: null, isBuffering: false });
       setProgress({ positionMillis: startAt, durationMillis: 0 });
@@ -291,17 +458,43 @@ export function AudioProvider({ children }: PropsWithChildren) {
       previousSession?.dispose();
 
       try {
+        const loopMode: 'none' | 'single' =
+          repeatModeRef.current === 'repeat-one' && sleepOptionRef.current !== 'end-of-surah'
+            ? 'single'
+            : 'none';
         const result = await createAudioPlaylistSessionAsync({
           reciter: activeReciter,
           surahNumber,
           autoPlay,
           positionMillis: startAt,
+          playbackRate: playbackRateRef.current,
+          loop: loopMode,
           getMetadata: (targetSurah) => buildMetadata(targetSurah, activeReciter.name),
           onStatus: (status) => handleStatus(token, status, autoPlay),
           onTrackChanged: (nextSurah) => {
             if (token !== loadIdRef.current) return;
             if (statusRef.current === 'error' || statusRef.current === 'idle') return;
-            if (currentSurahRef.current !== nextSurah) commitSurah(nextSurah);
+            if (rollbackRef.current) {
+              const rollback = rollbackRef.current;
+              if (Date.now() >= rollback.until) {
+                rollbackRef.current = null;
+              } else if (nextSurah !== rollback.surahNumber) {
+                return;
+              }
+            }
+            const previousSurah = currentSurahRef.current;
+            if (previousSurah === nextSurah) return;
+
+            const naturalAdvance =
+              previousSurah != null &&
+              nextSurah > previousSurah &&
+              Date.now() - manualTrackChangeAtRef.current >= 1500 &&
+              isAtNaturalFinish();
+            if (naturalAdvance && shouldStopAtNaturalFinish()) {
+              rollbackNaturalFinish(previousSurah);
+              return;
+            }
+            commitSurah(nextSurah);
           },
         });
 
@@ -320,7 +513,15 @@ export function AudioProvider({ children }: PropsWithChildren) {
         fail(token, error);
       }
     },
-    [buildMetadata, fail, handleStatus, commitSurah],
+    [
+      buildMetadata,
+      fail,
+      handleStatus,
+      commitSurah,
+      isAtNaturalFinish,
+      rollbackNaturalFinish,
+      shouldStopAtNaturalFinish,
+    ],
   );
 
   useEffect(() => {
@@ -418,6 +619,8 @@ export function AudioProvider({ children }: PropsWithChildren) {
           return;
         }
         try {
+          rollbackRef.current = null;
+          manualTrackChangeAtRef.current = Date.now();
           const selected = session.selectSurah(surahNumber, {
             autoPlay: options.autoPlay ?? true,
           });
@@ -480,6 +683,97 @@ export function AudioProvider({ children }: PropsWithChildren) {
     [commitProgress, fail],
   );
 
+  const seekBy = useCallback(
+    async (deltaMillis: number) => {
+      if (!Number.isFinite(deltaMillis) || deltaMillis === 0) return;
+      await seekTo(positionRef.current + deltaMillis);
+    },
+    [seekTo],
+  );
+
+  const setPlaybackRate = useCallback((rate: PlaybackRate) => {
+    if (!PLAYBACK_RATES.includes(rate)) return;
+    playbackRateRef.current = rate;
+    setPlaybackRateState(rate);
+    const session = sessionRef.current;
+    if (!session) return;
+    try {
+      session.setPlaybackRate(rate);
+    } catch (error) {
+      console.warn('[AudioProvider] Failed to apply playback rate', error);
+    }
+  }, []);
+
+  const setRepeatMode = useCallback(
+    (mode: RepeatMode) => {
+      if (mode !== 'auto' && mode !== 'repeat-one' && mode !== 'stop') return;
+      repeatModeRef.current = mode;
+      setRepeatModeState(mode);
+      applyLoopToSession();
+    },
+    [applyLoopToSession],
+  );
+
+  const setSleepTimer = useCallback(
+    (option: SleepTimerOption) => {
+      clearSleepInterval();
+      if (option === 'off') {
+        resetSleepTimerState(true);
+        return;
+      }
+      if (option === 'end-of-surah') {
+        sleepOptionRef.current = 'end-of-surah';
+        sleepEndsAtRef.current = null;
+        setSleepTimerState({
+          option: 'end-of-surah',
+          endsAt: null,
+          remainingMillis: null,
+        });
+        applyLoopToSession();
+        return;
+      }
+      if (typeof option !== 'number') return;
+
+      const endsAt = Date.now() + option * 60_000;
+      sleepOptionRef.current = option;
+      sleepEndsAtRef.current = endsAt;
+      setSleepTimerState({
+        option,
+        endsAt,
+        remainingMillis: option * 60_000,
+      });
+      // A minute timer leaves repeat-one active; only "end of surah" needs
+      // the native loop temporarily disabled.
+      applyLoopToSession();
+
+      const tick = () => {
+        const remaining = Math.max(0, endsAt - Date.now());
+        if (remaining > 0) {
+          setSleepTimerState((prev) =>
+            prev.option === option && prev.endsAt === endsAt
+              ? { ...prev, remainingMillis: remaining }
+              : prev,
+          );
+          return;
+        }
+        if (sleepIntervalRef.current != null) {
+          clearInterval(sleepIntervalRef.current);
+          sleepIntervalRef.current = null;
+        }
+        if (sleepOptionRef.current !== option || sleepEndsAtRef.current !== endsAt) return;
+        sleepOptionRef.current = 'off';
+        sleepEndsAtRef.current = null;
+        setSleepTimerState(SLEEP_OFF);
+        if (statusRef.current === 'playing') {
+          void pause();
+        }
+      };
+
+      sleepIntervalRef.current = setInterval(tick, 500);
+    },
+    [applyLoopToSession, clearSleepInterval, pause, resetSleepTimerState],
+  );
+
   const goToAdjacent = useCallback(
     (direction: 1 | -1): number | null => {
       const current = currentSurahRef.current;
@@ -513,10 +807,12 @@ export function AudioProvider({ children }: PropsWithChildren) {
     durationRef.current = 0;
     bufferingRef.current = false;
     endedRef.current = false;
+    rollbackRef.current = null;
     statusRef.current = 'idle';
+    resetSleepTimerState(false);
     setState(INITIAL_STATE);
     setProgress(INITIAL_PROGRESS);
-  }, []);
+  }, [resetSleepTimerState]);
 
   /* --------------------- React to reciter selection --------------------- */
   useEffect(() => {
@@ -544,12 +840,13 @@ export function AudioProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     return () => {
       loadIdRef.current += 1;
+      clearSleepInterval();
       const session = sessionRef.current;
       sessionRef.current = null;
       sessionReciterKeyRef.current = null;
       session?.dispose();
     };
-  }, []);
+  }, [clearSleepInterval]);
 
   /* ------------------------------- Contexts ----------------------------- */
   const stateValue = useMemo<AudioStateValue>(
@@ -558,15 +855,38 @@ export function AudioProvider({ children }: PropsWithChildren) {
       currentSurahNumber: state.currentSurahNumber,
       error: state.error,
       isBuffering: state.isBuffering,
+      playbackRate,
+      setPlaybackRate,
+      repeatMode,
+      setRepeatMode,
+      sleepTimer,
+      setSleepTimer,
       playSurah,
       togglePlayPause,
       retry,
       next,
       previous,
       seekTo,
+      seekBy,
       dismiss,
     }),
-    [state, playSurah, togglePlayPause, retry, next, previous, seekTo, dismiss],
+    [
+      state,
+      playbackRate,
+      setPlaybackRate,
+      repeatMode,
+      setRepeatMode,
+      sleepTimer,
+      setSleepTimer,
+      playSurah,
+      togglePlayPause,
+      retry,
+      next,
+      previous,
+      seekTo,
+      seekBy,
+      dismiss,
+    ],
   );
 
   const progressValue = useMemo<AudioProgressValue>(() => progress, [progress]);

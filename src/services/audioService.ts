@@ -247,6 +247,10 @@ export interface AudioPlaylistSessionOptions {
   surahNumber: number;
   autoPlay: boolean;
   positionMillis?: number;
+  /** Initial playback speed (1 = normal). */
+  playbackRate?: number;
+  /** Initial loop mode ('single' repeats the current surah). */
+  loop?: 'none' | 'single';
   /** Lock-screen metadata for a given surah (artwork is attached by the session). */
   getMetadata: (surahNumber: number) => AudioMetadata;
   onStatus: (status: PlaylistPlaybackStatus) => void;
@@ -258,6 +262,10 @@ export interface AudioPlaylistSession {
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(positionMillis: number): Promise<void>;
+  /** Changes the playback speed of the current playlist (0.1–2.0). */
+  setPlaybackRate(rate: number): void;
+  /** Sets native repeat behaviour for the current surah. */
+  setLoopMode(mode: 'none' | 'single'): void;
   /** Selects an available surah in the playlist; returns false when unavailable. */
   selectSurah(surahNumber: number, options?: { autoPlay?: boolean }): boolean;
   getCurrentSurahNumber(): number | null;
@@ -427,11 +435,16 @@ export async function createAudioPlaylistSessionAsync(
   };
 
   try {
-    const playlist = createAudioPlaylist({ sources, updateInterval: 200, loop: 'none' });
+    const initialLoop = options.loop ?? 'none';
+    const playlist = createAudioPlaylist({ sources, updateInterval: 200, loop: initialLoop });
     nativePlaylist = playlist;
 
     playlist.volume = 1.0;
-    playlist.loop = 'none';
+    playlist.loop = initialLoop;
+    const initialRate = options.playbackRate ?? 1;
+    if (Number.isFinite(initialRate) && initialRate > 0) {
+      playlist.playbackRate = initialRate;
+    }
 
     subscriptions.push(
       playlist.addListener('playlistStatusUpdate', (rawStatus) => {
@@ -507,6 +520,20 @@ export async function createAudioPlaylistSessionAsync(
           await requirePlaylist('SEEK').seekTo(seconds);
         } catch (error) {
           throw toPlaybackError('SEEK', error);
+        }
+      },
+      setPlaybackRate(rate: number): void {
+        try {
+          requirePlaylist('PLAY').playbackRate = rate;
+        } catch (error) {
+          throw toPlaybackError('PLAY', error);
+        }
+      },
+      setLoopMode(mode: 'none' | 'single'): void {
+        try {
+          requirePlaylist('PLAY').loop = mode;
+        } catch (error) {
+          throw toPlaybackError('PLAY', error);
         }
       },
       selectSurah(targetSurahNumber: number, selectOptions = {}): boolean {

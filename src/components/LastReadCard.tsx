@@ -4,8 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import type { LastRead, ReadingBookmark, Surah } from '../types';
+import { useSettings } from '../context/SettingsContext';
 import { cardShadow, fontFamily, radius, spacing, useTheme } from '../theme';
-import { clamp, formatVerseCount, toArabicDigits } from '../utils/format';
+import { clamp, formatNumber, formatVerseCount } from '../utils/format';
 import { PressableScale } from './PressableScale';
 import { StarMark } from './Ornament';
 
@@ -36,6 +37,7 @@ export function LastReadCard({
   onResume,
 }: LastReadCardProps) {
   const { isDark } = useTheme();
+  const { numeralStyle } = useSettings();
 
   const activeBookmark = bookmark && bookmarkedSurah ? bookmark : null;
   const displaySurah = activeBookmark && bookmarkedSurah ? bookmarkedSurah : surah;
@@ -47,21 +49,27 @@ export function LastReadCard({
   const label = hasResume ? 'متابعة القراءة' : 'ابدأ رحلتك مع القرآن';
   const buttonLabel = hasResume ? 'متابعة' : 'ابدأ الآن';
   const meta = activeBookmark
-    ? `علامة التوقف • الصفحة ${toArabicDigits(activeBookmark.pageNumber)} • الآية ${toArabicDigits(
-        bookmarkAyah,
-      )} • ${displaySurah.revelationLabel}`
+    ? `علامة التوقف • الصفحة ${formatNumber(
+        activeBookmark.pageNumber,
+        numeralStyle,
+      )} • الآية ${formatNumber(bookmarkAyah, numeralStyle)} • ${displaySurah.revelationLabel}`
     : lastRead
-      ? `الآية ${toArabicDigits(Math.min(lastRead.ayahNumber, surah.verseCount))} من ${toArabicDigits(
-          surah.verseCount,
-        )} • ${surah.revelationLabel}`
-      : `${surah.revelationLabel} • ${formatVerseCount(surah.verseCount)}`;
+      ? `الآية ${formatNumber(
+          Math.min(lastRead.ayahNumber, surah.verseCount),
+          numeralStyle,
+        )} من ${formatNumber(surah.verseCount, numeralStyle)} • ${surah.revelationLabel}`
+      : `${surah.revelationLabel} • ${formatVerseCount(surah.verseCount, numeralStyle)}`;
 
   const accessibilityLabel = activeBookmark
-    ? `متابعة القراءة من علامة التوقف: سورة ${displaySurah.name}، الصفحة ${toArabicDigits(
+    ? `متابعة القراءة من علامة التوقف: سورة ${displaySurah.name}، الصفحة ${formatNumber(
         activeBookmark.pageNumber,
-      )}، الآية ${toArabicDigits(bookmarkAyah)}`
+        numeralStyle,
+      )}، الآية ${formatNumber(bookmarkAyah, numeralStyle)}`
     : lastRead
-      ? `متابعة القراءة من سورة ${surah.name}، الآية ${toArabicDigits(lastRead.ayahNumber)}`
+      ? `متابعة القراءة من سورة ${surah.name}، الآية ${formatNumber(
+          lastRead.ayahNumber,
+          numeralStyle,
+        )}`
       : `ابدأ القراءة من سورة ${surah.name}`;
 
   const gradient = isDark

@@ -15,7 +15,8 @@ import {
   spacing,
   useThemeColor,
 } from '../theme';
-import { toArabicDigits } from '../utils/format';
+import { useSettings } from '../context/SettingsContext';
+import { formatNumber } from '../utils/format';
 import { PressableScale } from './PressableScale';
 
 export interface AyahRowProps {
@@ -45,6 +46,7 @@ const TRANSPARENT = 'rgba(0, 0, 0, 0)';
  *  - colours follow the animated theme transition
  */
 function AyahRowComponent({ ayah, fontSize, selected, ornate = false, onPress }: AyahRowProps) {
+  const { numeralStyle } = useSettings();
   const textColor = useThemeColor('text');
   const goldColor = useThemeColor('gold');
   const highlightColor = useThemeColor('highlight');
@@ -95,7 +97,7 @@ function AyahRowComponent({ ayah, fontSize, selected, ornate = false, onPress }:
       style={styles.pressable}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`الآية ${toArabicDigits(ayah.numberInSurah)}: ${ayah.text}`}
+      accessibilityLabel={`الآية ${formatNumber(ayah.numberInSurah, numeralStyle)}: ${ayah.text}`}
       accessibilityHint={selected ? 'اضغط لإلغاء تحديد الآية' : 'اضغط لتحديد الآية'}
     >
       <Animated.View
@@ -114,7 +116,7 @@ function AyahRowComponent({ ayah, fontSize, selected, ornate = false, onPress }:
         {ayah.text}
         {' '}
         <Animated.Text style={[styles.marker, markerStyle]}>
-          {`﴿${toArabicDigits(ayah.numberInSurah)}﴾`}
+          {`﴿${formatNumber(ayah.numberInSurah, numeralStyle)}﴾`}
         </Animated.Text>
       </Animated.Text>
     </PressableScale>

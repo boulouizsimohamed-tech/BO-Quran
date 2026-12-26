@@ -2,8 +2,9 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import type { LastRead, ReadingBookmark, Surah } from '../types';
+import { useSettings } from '../context/SettingsContext';
 import { fontFamily, layout, radius, spacing, useTheme } from '../theme';
-import { toArabicDigits } from '../utils/format';
+import { formatNumber } from '../utils/format';
 import { LastReadCard } from './LastReadCard';
 import { SearchBar } from './SearchBar';
 import { ThemedText } from './ThemedText';
@@ -42,6 +43,7 @@ export function HomeHeader({
   showLastRead,
 }: HomeHeaderProps) {
   const { colors } = useTheme();
+  const { numeralStyle } = useSettings();
   const searching = query.trim().length > 0;
 
   return (
@@ -81,7 +83,9 @@ export function HomeHeader({
         </ThemedText>
         <View style={[styles.countPill, { backgroundColor: colors.surfaceAlt }]}>
           <ThemedText color="textMuted" style={styles.countText}>
-            {searching ? `${toArabicDigits(resultCount)} سورة` : '١١٤ سورة'}
+            {searching
+              ? `${formatNumber(resultCount, numeralStyle)} سورة`
+              : `${formatNumber(114, numeralStyle)} سورة`}
           </ThemedText>
         </View>
       </View>

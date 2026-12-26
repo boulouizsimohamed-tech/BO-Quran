@@ -31,8 +31,8 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import type { ColorKey, ThemeMode } from '../types';
-import { toArabicDigits } from '../utils/format';
+import type { ColorKey, NumeralStyle, ThemeMode } from '../types';
+import { formatNumber } from '../utils/format';
 
 export interface SettingsScreenProps {
   /** Returns to the surah index. */
@@ -263,6 +263,15 @@ const THEME_OPTIONS: ReadonlyArray<{
   { mode: 'dark', label: 'ليلي', icon: 'moon-outline' },
 ];
 
+const NUMERAL_OPTIONS: ReadonlyArray<{
+  style: NumeralStyle;
+  label: string;
+  sample: string;
+}> = [
+  { style: 'eastern', label: 'عربية', sample: '١ ٢ ٣' },
+  { style: 'western', label: 'فرنسية / غربية', sample: '1 2 3' },
+];
+
 /**
  * Settings: appearance, Quran font size and a minimalist About / Developer
  * card with the app identity, GitHub link and a dedication for the parents.
@@ -277,6 +286,8 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
     canDecreaseFont,
     increaseFontSize,
     decreaseFontSize,
+    numeralStyle,
+    setNumeralStyle,
   } = useSettings();
 
   const rootStyle = useAnimatedStyle(() => ({
@@ -457,10 +468,69 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
               </ThemedText>
               <View style={[styles.fontValuePill, { backgroundColor: colors.goldSoft }]}>
                 <ThemedText color="gold" style={styles.fontValueText}>
-                  {toArabicDigits(fontSize)}
+                  {formatNumber(fontSize, numeralStyle)}
                 </ThemedText>
               </View>
             </View>
+          </View>
+        </AnimatedSurface>
+
+        {/* --------------------------- Numeral style ------------------------- */}
+        <SectionHeading
+          icon="language-outline"
+          title="شكل الأرقام"
+          hint="طريقة عرض الأرقام في المصحف والقوائم والمشغّل"
+        />
+        <AnimatedSurface delay={120} style={styles.sectionCard}>
+          <View style={styles.themeRow}>
+            {NUMERAL_OPTIONS.map((option) => {
+              const selected = numeralStyle === option.style;
+              return (
+                <PressableScale
+                  key={option.style}
+                  onPress={() => setNumeralStyle(option.style)}
+                  scaleTo={0.96}
+                  haptic="selection"
+                  style={[
+                    styles.numeralOption,
+                    {
+                      backgroundColor: selected ? colors.accentSoft : colors.surfaceAlt,
+                      borderColor: selected ? colors.accent : 'transparent',
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`شكل الأرقام ${option.label} (${option.sample})`}
+                >
+                  <View style={styles.numeralTextWrap}>
+                    <ThemedText
+                      color={selected ? 'accent' : 'textSecondary'}
+                      style={styles.numeralLabel}
+                    >
+                      {option.label}
+                    </ThemedText>
+                    <ThemedText
+                      color={selected ? 'gold' : 'textMuted'}
+                      style={styles.numeralSample}
+                    >
+                      {option.sample}
+                    </ThemedText>
+                  </View>
+                  <View
+                    style={[
+                      styles.radio,
+                      selected
+                        ? { borderColor: colors.accent, backgroundColor: colors.accent }
+                        : { borderColor: colors.borderStrong, backgroundColor: 'transparent' },
+                    ]}
+                  >
+                    {selected ? (
+                      <Ionicons name="checkmark" size={12} color={colors.onAccent} />
+                    ) : null}
+                  </View>
+                </PressableScale>
+              );
+            })}
           </View>
         </AnimatedSurface>
 
@@ -611,6 +681,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+  },
+
+  /* Numeral style */
+  numeralOption: {
+    flex: 1,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 60,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+  },
+  numeralTextWrap: {
+    flex: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    minWidth: 0,
+  },
+  numeralLabel: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 13.5,
+    lineHeight: 22,
+  },
+  numeralSample: {
+    fontFamily: fontFamily.medium,
+    fontSize: 11.5,
+    lineHeight: 18,
+    marginTop: 1,
   },
 
   /* Font size */

@@ -2,11 +2,12 @@ import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -37,7 +38,15 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import { clamp, toArabicDigits } from '../utils/format';
+import { clamp, formatNumber } from '../utils/format';
+import {
+  PLAYBACK_RATE_OPTIONS,
+  REPEAT_MODE_OPTIONS,
+  SLEEP_TIMER_OPTIONS,
+  formatPlaybackRate,
+  formatSleepOptionLabel,
+  formatSleepRemaining,
+} from '../utils/audioUi';
 import { AudioWave } from './AudioWave';
 import { OrnamentDivider, StarMark } from './Ornament';
 import { PressableScale } from './PressableScale';
@@ -51,6 +60,55 @@ export interface FullPlayerModalProps {
   onNext: () => void;
   /** Skips to the previous available surah (RTL: to the right). */
   onPrevious: () => void;
+  /** Opens the reciter picker sheet. */
+  onOpenReciters: () => void;
+  /** Jumps to this surah in the Mushaf reader while audio keeps playing. */
+  onReadSurah: (surahNumber: number) => void;
+}
+
+interface OptionChipProps {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  gold?: boolean;
+  compact?: boolean;
+}
+
+function OptionChip({
+  label,
+  active,
+  onPress,
+  accessibilityLabel,
+  gold = false,
+  compact = false,
+}: OptionChipProps) {
+  const { colors } = useTheme();
+  return (
+    <PressableScale
+      onPress={onPress}
+      scaleTo={0.94}
+      haptic="selection"
+      style={[
+        styles.chip,
+        compact && styles.chipCompact,
+        {
+          backgroundColor: active ? (gold ? colors.goldSoft : colors.accentSoft) : colors.surfaceAlt,
+          borderColor: active ? (gold ? colors.gold : colors.accent) : 'transparent',
+        },
+      ]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      accessibilityLabel={accessibilityLabel ?? label}
+    >
+      <ThemedText
+        color={active ? (gold ? 'gold' : 'accent') : 'textSecondary'}
+        style={[styles.chipText, compact && styles.chipTextCompact]}
+      >
+        {label}
+      </ThemedText>
+    </PressableScale>
+  );
 }
 
 /**
@@ -58,12 +116,19 @@ export interface FullPlayerModalProps {
  * rotating dashed ring while reciting, the surah and reciter names, a smooth
  * RTL seek bar, and large transport controls.
  */
-export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPlayerModalProps) {
+export function FullPlayerModal({
+  visible,
+  onClose,
+  onNext,
+  onPrevious,
+  onOpenReciters,
+  onReadSurah,
+}: FullPlayerModalProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, isDark, progress } = useTheme();
+  const { reciter, numeralStyle } = useSettings();
   const audio = useAudioState();
-  const { reciter } = useSettings();
   const { data } = useQuran();
 
   const surahNumber = audio.currentSurahNumber;
@@ -81,9 +146,11 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
   const landscape = windowWidth > windowHeight;
   const medallionSize = Math.round(
     landscape
-      ? clamp(Math.min(windowHeight * 0.56, windowWidth * 0.28), 120, 210)
-      : clamp(Math.min(windowHeight * 0.27, windowWidth * 0.56), 136, 244),
+      ? clamp(Math.min(windowHeight * 0.48, windowWidth * 0.24), 108, 190)
+      : clamp(Math.min(windowHeight * 0.24, windowWidth * 0.54), 128, 220),
   );
+  const seekDisabled = status === 'loading' || status === 'idle' || isError;
+  const sleepActive = audio.sleepTimer.option !== 'off';
 
   /* ------------------------------ Animations ----------------------------- */
   const rotation = useSharedValue(0);
@@ -286,14 +353,20 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                       },
                     ]}
                   >
-                    {toArabicDigits(surahNumber)}
+                    {formatNumber(surahNumber, numeralStyle)}
                   </ThemedText>
                   <OrnamentDivider color={colors.gold} width={64} />
                 </Animated.View>
               </View>
             </View>
 
-            <View style={[styles.details, landscape && styles.detailsLandscape]}>
+            <ScrollView
+              style={[styles.details, landscape && styles.detailsLandscape]}
+              contentContainerStyle={styles.detailsContent}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              overScrollMode="never"
+            >
             {/* Surah + reciter */}
             <View style={styles.infoBlock}>
               <ThemedText
@@ -397,8 +470,29 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 {/* RTL: "previous" points to the right. */}
                 <Ionicons
                   name="play-skip-forward"
-                  size={landscape ? 21 : 24}
+                  size={landscape ? 19 : 21}
                   color={colors.text}
+                />
+              </PressableScale>
+
+              <PressableScale
+                onPress={() => void audio.seekBy(-10_000)}
+                disabled={seekDisabled}
+                scaleTo={0.86}
+                haptic="light"
+                style={[
+                  styles.seekButton,
+                  landscape && styles.seekButtonLandscape,
+                  { backgroundColor: colors.surfaceAlt, opacity: seekDisabled ? 0.35 : 1 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`إرجاع ${formatNumber(10, numeralStyle)} ثوانٍ`}
+                accessibilityState={{ disabled: seekDisabled }}
+              >
+                <MaterialCommunityIcons
+                  name="rewind-10"
+                  size={landscape ? 23 : 25}
+                  color={colors.accent}
                 />
               </PressableScale>
 
@@ -427,11 +521,32 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 ) : (
                   <Ionicons
                     name={playIcon}
-                    size={landscape ? 27 : 32}
+                    size={landscape ? 25 : 29}
                     color={colors.onAccent}
                     style={playIcon === 'play' ? styles.mainPlayGlyph : undefined}
                   />
                 )}
+              </PressableScale>
+
+              <PressableScale
+                onPress={() => void audio.seekBy(10_000)}
+                disabled={seekDisabled}
+                scaleTo={0.86}
+                haptic="light"
+                style={[
+                  styles.seekButton,
+                  landscape && styles.seekButtonLandscape,
+                  { backgroundColor: colors.surfaceAlt, opacity: seekDisabled ? 0.35 : 1 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`تقديم ${formatNumber(10, numeralStyle)} ثوانٍ`}
+                accessibilityState={{ disabled: seekDisabled }}
+              >
+                <MaterialCommunityIcons
+                  name="fast-forward-10"
+                  size={landscape ? 23 : 25}
+                  color={colors.accent}
+                />
               </PressableScale>
 
               <PressableScale
@@ -451,12 +566,141 @@ export function FullPlayerModal({ visible, onClose, onNext, onPrevious }: FullPl
                 {/* RTL: "next" points to the left. */}
                 <Ionicons
                   name="play-skip-back"
-                  size={landscape ? 21 : 24}
+                  size={landscape ? 19 : 21}
                   color={colors.text}
                 />
               </PressableScale>
             </View>
+
+            {/* Playback options: speed, repeat mode, sleep timer, quick actions */}
+            <View style={styles.options}>
+              <View style={styles.optionGroup}>
+                <View style={styles.optionHeader}>
+                  <Ionicons name="speedometer-outline" size={13} color={colors.textMuted} />
+                  <ThemedText color="textMuted" style={styles.optionLabel}>
+                    سرعة التلاوة
+                  </ThemedText>
+                </View>
+                <View style={styles.chipRow}>
+                  {PLAYBACK_RATE_OPTIONS.map((rate) => {
+                    const label = formatPlaybackRate(rate, numeralStyle);
+                    return (
+                      <OptionChip
+                        key={rate}
+                        label={label}
+                        active={audio.playbackRate === rate}
+                        onPress={() => audio.setPlaybackRate(rate)}
+                        accessibilityLabel={`سرعة التلاوة ${label}`}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.optionGroup}>
+                <View style={styles.optionHeader}>
+                  <Ionicons name="repeat" size={13} color={colors.textMuted} />
+                  <ThemedText color="textMuted" style={styles.optionLabel}>
+                    عند انتهاء السورة
+                  </ThemedText>
+                </View>
+                <View style={styles.chipRow}>
+                  {REPEAT_MODE_OPTIONS.map((option) => (
+                    <OptionChip
+                      key={option.mode}
+                      label={option.label}
+                      active={audio.repeatMode === option.mode}
+                      onPress={() => audio.setRepeatMode(option.mode)}
+                      accessibilityLabel={`${option.label} — ${option.hint}`}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.optionGroup}>
+                <View style={styles.optionHeader}>
+                  <Ionicons name="bed-outline" size={13} color={colors.textMuted} />
+                  <ThemedText color="textMuted" style={styles.optionLabel}>
+                    مؤقّت النوم
+                  </ThemedText>
+                  {sleepActive ? (
+                    <View
+                      style={[
+                        styles.countdownBadge,
+                        { backgroundColor: colors.goldSoft, borderColor: colors.gold },
+                      ]}
+                      accessibilityRole="text"
+                      accessibilityLabel={
+                        audio.sleepTimer.option === 'end-of-surah'
+                          ? 'مؤقّت النوم: حتى نهاية السورة'
+                          : `الوقت المتبقي لمؤقّت النوم ${formatSleepRemaining(
+                              audio.sleepTimer.remainingMillis,
+                              numeralStyle,
+                            )}`
+                      }
+                    >
+                      <Ionicons name="timer-outline" size={11} color={colors.gold} />
+                      <ThemedText color="gold" style={styles.countdownText}>
+                        {audio.sleepTimer.option === 'end-of-surah'
+                          ? 'نهاية السورة'
+                          : formatSleepRemaining(audio.sleepTimer.remainingMillis, numeralStyle)}
+                      </ThemedText>
+                    </View>
+                  ) : null}
+                </View>
+                <View style={styles.chipRow}>
+                  {SLEEP_TIMER_OPTIONS.map((option) => {
+                    const label = formatSleepOptionLabel(option, numeralStyle);
+                    return (
+                      <OptionChip
+                        key={String(option)}
+                        label={label}
+                        active={audio.sleepTimer.option === option}
+                        onPress={() => audio.setSleepTimer(option)}
+                        accessibilityLabel={`مؤقّت النوم ${label}`}
+                        gold
+                        compact
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.actionRow}>
+                <PressableScale
+                  onPress={onOpenReciters}
+                  scaleTo={0.96}
+                  haptic="light"
+                  style={[
+                    styles.actionButton,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`تغيير القارئ (الحالي ${reciter.name})`}
+                >
+                  <Ionicons name="mic-outline" size={16} color={colors.accent} />
+                  <ThemedText style={styles.actionText}>تغيير القارئ</ThemedText>
+                </PressableScale>
+
+                <PressableScale
+                  onPress={() => onReadSurah(surahNumber)}
+                  scaleTo={0.96}
+                  haptic="light"
+                  style={[
+                    styles.actionButton,
+                    { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`قراءة سورة ${surah.name}`}
+                >
+                  <Ionicons name="book-outline" size={16} color={colors.accent} />
+                  <ThemedText color="accent" style={styles.actionText}>
+                    قراءة السورة
+                  </ThemedText>
+                </PressableScale>
+              </View>
             </View>
+            </ScrollView>
           </View>
         ) : (
           <View style={styles.emptyState}>
@@ -512,29 +756,34 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: 'center',
     paddingHorizontal: spacing['2xl'],
-    justifyContent: 'center',
   },
   bodyLandscape: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: 820,
-    gap: spacing['3xl'],
-    paddingHorizontal: spacing['2xl'],
+    maxWidth: 900,
+    gap: spacing.xl,
+    paddingHorizontal: spacing.xl,
   },
   medallionArea: {
     alignItems: 'center',
-    marginBottom: spacing.md,
+    marginBottom: spacing.xs,
   },
   medallionAreaLandscape: {
     marginBottom: 0,
   },
   details: {
-    width: '100%',
+    flex: 1,
+    alignSelf: 'stretch',
+  },
+  detailsContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingBottom: spacing.sm,
   },
   detailsLandscape: {
     flex: 1,
-    maxWidth: 400,
+    maxWidth: 430,
     minWidth: 0,
   },
   glow: {
@@ -607,8 +856,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    minHeight: 28,
-    marginTop: spacing.md,
+    minHeight: 26,
+    marginTop: spacing.sm,
   },
   statusRowLandscape: {
     marginTop: spacing.sm,
@@ -663,39 +912,133 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 28,
+    gap: 6,
     marginTop: spacing.md,
   },
   controlsLandscape: {
-    gap: 22,
+    gap: 8,
     marginTop: spacing.sm,
   },
   skipButton: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   skipButtonLandscape: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+  },
+  seekButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekButtonLandscape: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   mainButton: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   mainButtonLandscape: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
   },
   mainPlayGlyph: {
     marginLeft: 4,
+  },
+  options: {
+    marginTop: spacing.md,
+    gap: 10,
+  },
+  optionGroup: {
+    gap: 5,
+  },
+  optionHeader: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 5,
+  },
+  optionLabel: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 11.5,
+    lineHeight: 18,
+  },
+  chipRow: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  chip: {
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipCompact: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+  },
+  chipText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 12.5,
+    lineHeight: 19,
+  },
+  chipTextCompact: {
+    fontSize: 11.5,
+    lineHeight: 17,
+  },
+  countdownBadge: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 4,
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  countdownText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 11,
+    lineHeight: 16,
+    writingDirection: 'rtl',
+  },
+  actionRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: radius.md,
+    borderWidth: 1.2,
+  },
+  actionText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 12.5,
+    lineHeight: 20,
   },
   emptyState: {
     flex: 1,

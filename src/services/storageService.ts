@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { LastRead, ReadingBookmark, Reciter, ReciterCache, ThemeMode } from '../types';
+import type {
+  LastRead,
+  NumeralStyle,
+  ReadingBookmark,
+  Reciter,
+  ReciterCache,
+  ThemeMode,
+} from '../types';
 import { QURAN_FONT_SIZE } from '../theme/typography';
 
 const PREFIX = 'sakinah:v1:';
@@ -7,6 +14,7 @@ const PREFIX = 'sakinah:v1:';
 export const STORAGE_KEYS = {
   theme: `${PREFIX}theme`,
   fontSize: `${PREFIX}font-size`,
+  numeralStyle: `${PREFIX}numeral-style`,
   lastRead: `${PREFIX}last-read`,
   bookmark: `${PREFIX}bookmark`,
   selectedReciter: `${PREFIX}selected-reciter`,
@@ -27,6 +35,10 @@ function isFiniteNumber(value: unknown): value is number {
 
 export function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'dark';
+}
+
+export function isNumeralStyle(value: unknown): value is NumeralStyle {
+  return value === 'eastern' || value === 'western';
 }
 
 export function isValidFontSize(value: unknown): value is number {
@@ -137,6 +149,14 @@ export function getStoredFontSize(): Promise<number | null> {
 
 export function setStoredFontSize(size: number): Promise<boolean> {
   return writeJson(STORAGE_KEYS.fontSize, size);
+}
+
+export function getStoredNumeralStyle(): Promise<NumeralStyle | null> {
+  return readJson(STORAGE_KEYS.numeralStyle, isNumeralStyle);
+}
+
+export function setStoredNumeralStyle(style: NumeralStyle): Promise<boolean> {
+  return writeJson(STORAGE_KEYS.numeralStyle, style);
 }
 
 export function getStoredLastRead(): Promise<LastRead | null> {

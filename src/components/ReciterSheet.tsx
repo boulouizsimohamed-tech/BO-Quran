@@ -14,7 +14,7 @@ import type { Reciter } from '../types';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../context/SettingsContext';
 import { fontFamily, radius, spacing, useTheme } from '../theme';
-import { normalizeArabic, toArabicDigits } from '../utils/format';
+import { formatNumber, normalizeArabic } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
 import { PressableScale } from './PressableScale';
 import { SearchBar } from './SearchBar';
@@ -39,11 +39,12 @@ interface ReciterRowProps {
 
 function ReciterRow({ reciter, active, onSelect }: ReciterRowProps) {
   const { colors } = useTheme();
+  const { numeralStyle } = useSettings();
   const initial = reciter.name.trim().charAt(0) || 'ق';
   const complete = reciter.surahIds.length >= 114;
   const coverage = complete
     ? 'المصحف كامل'
-    : `${toArabicDigits(reciter.surahCount)} سورة متاحة`;
+    : `${formatNumber(reciter.surahCount, numeralStyle)} سورة متاحة`;
 
   return (
     <PressableScale
@@ -118,6 +119,7 @@ export function ReciterSheet({ visible, onClose }: ReciterSheetProps) {
     recitersError,
     selectReciter,
     refreshReciters,
+    numeralStyle,
   } = useSettings();
 
   const [query, setQuery] = useState('');
@@ -149,7 +151,7 @@ export function ReciterSheet({ visible, onClose }: ReciterSheetProps) {
   const listHeader = (
     <View style={styles.listInfo}>
       <ThemedText color="textMuted" style={styles.listInfoText}>
-        {toArabicDigits(filtered.length)} قارئ
+        {formatNumber(filtered.length, numeralStyle)} قارئ
       </ThemedText>
       {isRecitersLoading ? (
         <View style={styles.refreshing}>

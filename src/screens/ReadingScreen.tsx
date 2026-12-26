@@ -10,41 +10,43 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { OrnamentDivider, SurahBadge } from '../components/Ornament';
+import {
+  MUSHAF_FRAME_INNER_BORDER,
+  MUSHAF_FRAME_OUTER_BORDER,
+  MUSHAF_FRAME_OUTER_PAD,
+  MUSHAF_MAX_PAGE_WIDTH,
+  MUSHAF_PAGE_NUMBER_HEIGHT,
+  MUSHAF_PAGE_TOP_PAD,
+  MushafPageItem,
+  getMushafPalette,
+  type MushafPageGeometry,
+} from '../components/MushafPage';
 import { PressableScale } from '../components/PressableScale';
 import { ThemedText } from '../components/ThemedText';
 import { useQuran } from '../context/QuranContext';
 import { useSettings } from '../context/SettingsContext';
+import { QURAN_FONT_SIZE, fontFamily, layout, spacing, useTheme } from '../theme';
+import { clamp, formatNumber } from '../utils/format';
 import {
-  QURAN_LINE_HEIGHT_RATIO,
-  fontFamily,
-  layout,
-  radius,
-  spacing,
-  useTheme,
-} from '../theme';
-import {
-  paginateMushaf,
-  resolvePageIndex,
-  type MushafPage,
-  type MushafToken,
-} from '../utils/quranPagination';
-import { clamp, formatVerseCount, toArabicDigits } from '../utils/format';
+  MUSHAF_PAGE_COUNT,
+  buildMushafPage,
+  getPageMeta,
+  resolveMushafPageIndex,
+  type MushafPageContent,
+} from '../utils/mushaf';
 
 export interface ReadingScreenProps {
   surahNumber: number;
   /** Verse to bring into view when the surah opens (1 = beginning). */
   startAyah: number;
-  /** Preferred page to open (bookmark); ignored if it no longer holds the verse. */
+  /** Preferred Mushaf page (bookmark); falls back to the verse's page. */
   startPageIndex?: number;
   /** Returns to the surah index. */
   onBack: () => void;
 }
 
 const HEADER_BAR_HEIGHT = 56;
-const PAGE_TOP_PAD = 6;
-const PAGE_META_HEIGHT = 26;
-const MAX_TEXT_WIDTH = 760;
+const PAGE_NUMBER_GAP = 2;
 const SAVE_DEBOUNCE_MS = 320;
 
 interface PendingPosition {
@@ -52,26 +54,19 @@ interface PendingPosition {
   ayahNumber: number;
 }
 
-interface AnchorState {
-  surahNumber: number;
-  ayahNumber: number;
-  /** Page holding the anchor; handy for verses continued across a page break. */
-  pageIndex?: number;
-}
-
 /**
- * Paged Mushaf reader.
+ * Full-page traditional Madani Mushaf reader (604 pages).
  *
- *  - horizontal, RTL-paged Mushaf (next page to the left) with one measured
- *    page per viewport; each page fits whole verses or word-boundary verse
- *    continuations without ever clipping text
- *  - every page is framed with its surah name and page number
- *  - the first page carries the surah opener and the ornate basmala (except
- *    Al-Fatiha and At-Tawbah)
- *  - a bookmark button saves the exact page + verse; a gold bookmark ribbon
- *    marks the bookmarked page while it is visible
- *  - remembers the page currently being read (debounced) so home can resume
- *  - re-flows on rotation / font-size changes while staying on the same verse
+ *  - Every page is a real standard Mushaf page, derived offline from the
+ *    bundled Quran text + the 604-page mapping in `src/data/mushafMeta.ts`.
+ *  - Horizontal RTL paging (next page to the left), one full viewport page at a
+ *    time, fitted dynamically in both portrait and landscape.
+ *  - Inline surah banner (name, order number, ayah count) + basmala whenever a
+ *    surah starts on the page, including mid-page.
+ *  - Thin double emerald/gold frame on parchment (light) or deep emerald slate
+ *    (dark); top bar shows surah name + juz/hizb; bottom bar shows page number.
+ *  - A+/A− zooms the text beyond the fitted page (scrollable) and back.
+ *  - Bookmark saves the exact Mushaf page; reading position is remembered.
  */
 export function ReadingScreen({
   surahNumber,
@@ -81,7 +76,7 @@ export function ReadingScreen({
 }: ReadingScreenProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { data, bismillahText } = useQuran();
   const {
     fontSize,
@@ -89,101 +84,94 @@ export function ReadingScreen({
     canDecreaseFont,
     increaseFontSize,
     decreaseFontSize,
+    numeralStyle,
     setLastRead,
     bookmark,
     setBookmark,
     clearBookmark,
   } = useSettings();
 
-  const surah = data?.surahs[surahNumber - 1];
-  const verseCount = surah?.verseCount ?? 0;
-  const initialAyah = surah ? clamp(Math.round(startAyah) || 1, 1, surah.verseCount) : 1;
-
   /* ----------------------------- Page geometry ---------------------------- */
+  const landscape = windowWidth > windowHeight;
   const headerHeight = insets.top + HEADER_BAR_HEIGHT;
-  const pageHeight = Math.max(1, windowHeight - headerHeight);
+  const pageHeight = Math.max(120, windowHeight - headerHeight);
   const densePage = pageHeight < 430;
-  const isLandscape = windowWidth > windowHeight;
-  const playerReserve = isLandscape
+  const playerReserve = landscape
     ? layout.miniPlayerCompactHeight + layout.miniPlayerOffset
     : layout.miniPlayerHeight + layout.miniPlayerOffset;
-  const bottomReserve = insets.bottom + playerReserve + spacing.md;
-  const leftPad = Math.max(insets.left, spacing.md + 4);
-  const rightPad = Math.max(insets.right, spacing.md + 4);
-  const usableWidth = Math.max(
-    120,
-    Math.min(windowWidth - leftPad - rightPad, MAX_TEXT_WIDTH),
+  const bottomPad = insets.bottom + playerReserve + spacing.sm;
+  const leftPad = Math.max(insets.left, landscape ? spacing.xs : spacing.sm);
+  const rightPad = Math.max(insets.right, landscape ? spacing.xs : spacing.sm);
+  const framePad = densePage || landscape ? 4 : 6;
+
+  const geometry = useMemo<MushafPageGeometry>(() => {
+    const outerPadding = MUSHAF_FRAME_OUTER_BORDER + MUSHAF_FRAME_OUTER_PAD;
+    const innerBorder = MUSHAF_FRAME_INNER_BORDER + framePad;
+    const pageInnerWidth = Math.min(
+      MUSHAF_MAX_PAGE_WIDTH,
+      Math.max(120, windowWidth - leftPad - rightPad),
+    );
+    const innerWidth = Math.max(
+      80,
+      pageInnerWidth - 2 * outerPadding - 2 * innerBorder - 2,
+    );
+    const frameHeight = Math.max(
+      90,
+      pageHeight -
+        MUSHAF_PAGE_TOP_PAD -
+        bottomPad -
+        (MUSHAF_PAGE_NUMBER_HEIGHT + PAGE_NUMBER_GAP),
+    );
+    const innerHeight = Math.max(
+      60,
+      frameHeight - 2 * outerPadding - 2 * innerBorder - 2,
+    );
+    return { leftPad, rightPad, framePad, innerWidth, innerHeight, bottomPad };
+  }, [bottomPad, framePad, leftPad, pageHeight, rightPad, windowWidth]);
+
+  const palette = useMemo(() => getMushafPalette(isDark), [isDark]);
+
+  /* ------------------------------- Pages ---------------------------------- */
+  // All 604 pages are derived from the bundled Quran text once per data load.
+  const pages = useMemo<MushafPageContent[]>(() => {
+    if (!data) return [];
+    const list: MushafPageContent[] = [];
+    for (let index = 0; index < MUSHAF_PAGE_COUNT; index += 1) {
+      const page = buildMushafPage(data, index);
+      if (page) list.push(page);
+    }
+    return list;
+  }, [data]);
+
+  const targetPageIndex = useMemo(
+    () => resolveMushafPageIndex(surahNumber, startAyah, startPageIndex),
+    [startAyah, startPageIndex, surahNumber],
   );
-  const usableHeight = Math.max(
-    60,
-    pageHeight - PAGE_TOP_PAD - bottomReserve - PAGE_META_HEIGHT,
-  );
 
-  /* --------------------------- First-page metrics ------------------------- */
-  const showsSeparateBismillah = surah != null && surah.number !== 1 && surah.number !== 9;
-  const openRowHeight = densePage ? 32 : 46;
-  const openRowMargin = densePage ? 2 : 4;
-  const bismillahSize = densePage
-    ? Math.min(20, Math.max(16, Math.round(fontSize * 0.62)))
-    : clamp(Math.round(fontSize * 0.85), 21, 28);
-  const bismillahLineHeight = Math.round(bismillahSize * (densePage ? 1.5 : 1.65));
-  const ornamentRowHeight = densePage ? 14 : 22;
-  const bismillahBlockHeight = showsSeparateBismillah
-    ? bismillahLineHeight
-    : ornamentRowHeight;
-  const firstPageInsetHeight = openRowHeight + openRowMargin + bismillahBlockHeight;
-
-  /* ------------------------------ Pagination ------------------------------ */
-  const pages = useMemo<MushafPage[]>(() => {
-    if (!surah) return [];
-    return paginateMushaf({
-      surahNumber: surah.number,
-      ayahs: surah.ayahs,
-      fontSize,
-      width: usableWidth,
-      height: usableHeight,
-      firstPageInsetHeight,
-    });
-  }, [surah, fontSize, usableWidth, usableHeight, firstPageInsetHeight]);
-
-  /* ------------------------------- Anchor -------------------------------- */
-  const [anchor, setAnchor] = useState<AnchorState>({
-    surahNumber,
-    ayahNumber: initialAyah,
-    pageIndex: startPageIndex,
-  });
-
-  // Reset the anchor when the reader is pointed at another surah (audio follow).
-  const anchorIsStale = anchor.surahNumber !== surahNumber;
-  const anchorAyah = anchorIsStale ? initialAyah : anchor.ayahNumber;
-  const anchorPageHint = anchorIsStale ? startPageIndex : anchor.pageIndex;
-  if (anchorIsStale) {
-    setAnchor({ surahNumber, ayahNumber: initialAyah, pageIndex: startPageIndex });
-  }
-
-  const currentPageIndex = useMemo(
-    () => resolvePageIndex(pages, anchorAyah, anchorPageHint),
-    [anchorAyah, anchorPageHint, pages],
-  );
-  const currentPage = pages[currentPageIndex];
-
-  // The bookmarked page is resolved through its saved page index so a verse
-  // split across a page break still points at the exact page that was saved.
-  const bookmarkedPageIndex = useMemo(() => {
-    if (!bookmark || bookmark.surahNumber !== surahNumber || pages.length === 0) return -1;
-    return resolvePageIndex(pages, bookmark.ayahNumber, bookmark.pageIndex);
-  }, [bookmark, pages, surahNumber]);
-  const isCurrentPageBookmarked =
-    bookmarkedPageIndex >= 0 && currentPageIndex === bookmarkedPageIndex;
-
-  /* ------------------------------ Refs ----------------------------------- */
-  const listRef = useRef<FlatList<MushafPage>>(null);
-  const pagesRef = useRef(pages);
-  pagesRef.current = pages;
-  const surahNumberRef = useRef(surahNumber);
-  surahNumberRef.current = surahNumber;
+  const [currentPageIndex, setCurrentPageIndex] = useState(targetPageIndex);
   const currentPageIndexRef = useRef(currentPageIndex);
   currentPageIndexRef.current = currentPageIndex;
+
+  const currentPage = pages[currentPageIndex] ?? null;
+  const fallbackMeta = getPageMeta(targetPageIndex);
+
+  // Saved bookmark resolves to its exact Mushaf page; old bookmarks saved with
+  // the previous per-surah pagination fall back to the verse's page.
+  const bookmarkedPageIndex = useMemo(() => {
+    if (!bookmark) return -1;
+    return resolveMushafPageIndex(
+      bookmark.surahNumber,
+      bookmark.ayahNumber,
+      bookmark.pageIndex,
+    );
+  }, [bookmark]);
+
+  const isCurrentPageBookmarked =
+    currentPage != null && currentPage.pageIndex === bookmarkedPageIndex;
+
+  /* ------------------------------ Refs ------------------------------------ */
+  const listRef = useRef<FlatList<MushafPageContent>>(null);
+  const previousTargetRef = useRef(targetPageIndex);
   const setLastReadRef = useRef(setLastRead);
   setLastReadRef.current = setLastRead;
 
@@ -191,7 +179,7 @@ export function ReadingScreen({
   const lastSavedRef = useRef<PendingPosition | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /* --------------------------- Last-read tracking ---------------------- */
+  /* --------------------------- Last-read tracking ------------------------- */
   const flushPending = useCallback(() => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
@@ -216,31 +204,11 @@ export function ReadingScreen({
   }, []);
 
   const recordPosition = useCallback(
-    (ayahNumber: number, immediate = false) => {
+    (surahNum: number, ayahNumber: number) => {
       const entry: PendingPosition = {
-        surahNumber: surahNumberRef.current,
-        ayahNumber,
+        surahNumber: surahNum,
+        ayahNumber: Math.max(1, Math.round(ayahNumber)),
       };
-
-      if (immediate) {
-        if (saveTimerRef.current) {
-          clearTimeout(saveTimerRef.current);
-          saveTimerRef.current = null;
-        }
-        pendingSaveRef.current = null;
-        const last = lastSavedRef.current;
-        if (
-          last &&
-          last.surahNumber === entry.surahNumber &&
-          last.ayahNumber === entry.ayahNumber
-        ) {
-          return;
-        }
-        lastSavedRef.current = { ...entry };
-        setLastReadRef.current(entry);
-        return;
-      }
-
       const last = lastSavedRef.current;
       if (
         last &&
@@ -259,14 +227,10 @@ export function ReadingScreen({
     [flushPending],
   );
 
-  const lastRecordedSurahRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!surah || !currentPage) return;
-    const isNewSurah = lastRecordedSurahRef.current !== surah.number;
-    lastRecordedSurahRef.current = surah.number;
-    if (isNewSurah) flushPending();
-    recordPosition(currentPage.firstAyah, isNewSurah);
-  }, [currentPage, flushPending, recordPosition, surah]);
+    if (!currentPage) return;
+    recordPosition(currentPage.firstSurah.number, currentPage.firstAyah);
+  }, [currentPage, recordPosition]);
 
   useEffect(
     () => () => {
@@ -275,7 +239,23 @@ export function ReadingScreen({
     [flushPending],
   );
 
-  /* --------------------------- Viewability ------------------------------- */
+  /* --------------------- Navigate when the route changes ------------------ */
+  useEffect(() => {
+    if (previousTargetRef.current === targetPageIndex) return;
+    previousTargetRef.current = targetPageIndex;
+    currentPageIndexRef.current = targetPageIndex;
+    setCurrentPageIndex(targetPageIndex);
+    const list = listRef.current;
+    if (list) {
+      try {
+        list.scrollToIndex({ index: targetPageIndex, animated: false });
+      } catch {
+        list.scrollToOffset({ offset: targetPageIndex * windowWidth, animated: false });
+      }
+    }
+  }, [targetPageIndex, windowWidth]);
+
+  /* ------------------------------ Viewability ----------------------------- */
   const viewabilityConfig = useRef({
     itemVisiblePercentThreshold: 55,
     minimumViewTime: 60,
@@ -283,31 +263,22 @@ export function ReadingScreen({
 
   const handleViewableItemsChanged = useRef(
     (info: { viewableItems: ListViewToken[] }) => {
-      const currentPages = pagesRef.current;
-      if (currentPages.length === 0) return;
-
       let bestIndex: number | null = null;
       for (const token of info.viewableItems) {
         if (!token.isViewable || token.index == null) continue;
-        if (token.index < 0 || token.index >= currentPages.length) continue;
+        if (token.index < 0 || token.index >= MUSHAF_PAGE_COUNT) continue;
         if (bestIndex == null || token.index < bestIndex) bestIndex = token.index;
       }
-      if (bestIndex == null) return;
-      if (bestIndex === currentPageIndexRef.current) return;
-
-      const page = currentPages[bestIndex];
-      setAnchor({
-        surahNumber: surahNumberRef.current,
-        ayahNumber: page.firstAyah,
-        pageIndex: bestIndex,
-      });
+      if (bestIndex == null || bestIndex === currentPageIndexRef.current) return;
+      currentPageIndexRef.current = bestIndex;
+      setCurrentPageIndex(bestIndex);
     },
   ).current;
 
-  /* ------------------------------ FlatList ------------------------------- */
+  /* ------------------------------ FlatList -------------------------------- */
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number }) => {
-      const target = clamp(info.index, 0, Math.max(0, pagesRef.current.length - 1));
+      const target = clamp(info.index, 0, MUSHAF_PAGE_COUNT - 1);
       listRef.current?.scrollToOffset({
         offset: target * windowWidth,
         animated: false,
@@ -317,7 +288,7 @@ export function ReadingScreen({
   );
 
   const getItemLayout = useCallback(
-    (_data: ArrayLike<MushafPage> | null | undefined, index: number) => ({
+    (_data: ArrayLike<MushafPageContent> | null | undefined, index: number) => ({
       length: windowWidth,
       offset: windowWidth * index,
       index,
@@ -325,313 +296,64 @@ export function ReadingScreen({
     [windowWidth],
   );
 
-  const keyExtractor = useCallback((item: MushafPage) => String(item.index), []);
+  const keyExtractor = useCallback(
+    (item: MushafPageContent) => String(item.pageIndex),
+    [],
+  );
 
+  /* ------------------------------ Bookmark -------------------------------- */
   const handleBookmarkPress = useCallback(() => {
-    if (!surah || !currentPage) return;
+    if (!currentPage) return;
     if (isCurrentPageBookmarked) {
       clearBookmark();
       return;
     }
     setBookmark({
-      surahNumber: surah.number,
+      surahNumber: currentPage.firstSurah.number,
       ayahNumber: currentPage.firstAyah,
-      pageIndex: currentPage.index,
-      pageNumber: currentPage.number,
+      pageIndex: currentPage.pageIndex,
+      pageNumber: currentPage.pageNumber,
     });
-  }, [clearBookmark, currentPage, isCurrentPageBookmarked, setBookmark, surah]);
+  }, [clearBookmark, currentPage, isCurrentPageBookmarked, setBookmark]);
 
-  const renderTokens = useCallback(
-    (page: MushafPage) => {
-      const groups: { ayahNumber: number; tokens: MushafToken[] }[] = [];
-      for (const token of page.tokens) {
-        const last = groups[groups.length - 1];
-        if (last && last.ayahNumber === token.ayahNumber) {
-          last.tokens.push(token);
-        } else {
-          groups.push({ ayahNumber: token.ayahNumber, tokens: [token] });
-        }
-      }
-
-      return groups.map((group, groupIndex) => (
-        <Text key={`${group.ayahNumber}-${groupIndex}`}>
-          {groupIndex > 0 ? ' ' : ''}
-          {group.tokens.map((token, tokenIndex) => {
-            const tokenStyle =
-              token.kind === 'marker'
-                ? [styles.marker, { color: colors.gold, fontSize: fontSize * 0.8 }]
-                : token.ornate
-                  ? { color: colors.gold }
-                  : undefined;
-            return (
-              <Text key={`${token.ayahNumber}-${token.kind}-${tokenIndex}`} style={tokenStyle}>
-                {tokenIndex > 0 ? ' ' : ''}
-                {token.text}
-              </Text>
-            );
-          })}
-        </Text>
-      ));
-    },
-    [colors.gold, fontSize],
-  );
-
+  /* ------------------------------ Rendering ------------------------------- */
   const renderPage = useCallback(
-    ({ item }: ListRenderItemInfo<MushafPage>) => {
-      const isBookmarkedPage = item.index === bookmarkedPageIndex;
-
-      return (
-        <View
-          style={[
-            styles.page,
-            {
-              width: windowWidth,
-              height: pageHeight,
-              paddingTop: PAGE_TOP_PAD,
-              paddingBottom: bottomReserve,
-              paddingLeft: leftPad,
-              paddingRight: rightPad,
-            },
-          ]}
-        >
-          <View style={styles.pageInner}>
-            <View style={styles.pageMetaRow}>
-              <View style={styles.pageSurahWrap}>
-                {isBookmarkedPage ? (
-                  <Ionicons name="bookmark" size={13} color={colors.gold} />
-                ) : null}
-                <ThemedText
-                  color="textMuted"
-                  numberOfLines={1}
-                  style={styles.pageSurahText}
-                >
-                  سورة {surah?.name ?? ''}
-                </ThemedText>
-              </View>
-              <ThemedText color="textMuted" style={styles.pageNumberText}>
-                الصفحة {toArabicDigits(item.number)}
-              </ThemedText>
-            </View>
-
-            {item.index === 0 && surah ? (
-              <>
-                <View
-                  style={[
-                    styles.pageOpenerRow,
-                    { height: openRowHeight, marginBottom: openRowMargin },
-                  ]}
-                >
-                  <SurahBadge number={surah.number} size={densePage ? 24 : 38} />
-                  <View style={styles.pageOpenerText}>
-                    <ThemedText
-                      numberOfLines={1}
-                      style={[
-                        styles.pageOpenerTitle,
-                        densePage
-                          ? { fontSize: 15, lineHeight: 26 }
-                          : { fontSize: 20, lineHeight: 29 },
-                      ]}
-                    >
-                      سورة {surah.name}
-                    </ThemedText>
-                    {!densePage ? (
-                      <View style={styles.pageOpenerMetaRow}>
-                        <ThemedText color="gold" style={styles.pageOpenerMetaGold}>
-                          {surah.revelationLabel}
-                        </ThemedText>
-                        <View
-                          style={[
-                            styles.pageOpenerDot,
-                            { backgroundColor: colors.borderStrong },
-                          ]}
-                        />
-                        <ThemedText color="textMuted" style={styles.pageOpenerMeta}>
-                          {formatVerseCount(surah.verseCount)}
-                        </ThemedText>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-
-                {showsSeparateBismillah ? (
-                  <View
-                    style={[
-                      styles.pageBismillahRow,
-                      { height: bismillahBlockHeight },
-                    ]}
-                  >
-                    <ThemedText
-                      color="gold"
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.55}
-                      style={[
-                        styles.pageBismillahText,
-                        {
-                          fontSize: bismillahSize,
-                          lineHeight: bismillahLineHeight,
-                          paddingHorizontal: densePage ? 4 : 12,
-                        },
-                      ]}
-                    >
-                      {bismillahText}
-                    </ThemedText>
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.pageOrnamentRow,
-                      { height: ornamentRowHeight },
-                    ]}
-                  >
-                    <OrnamentDivider color={colors.gold} width={densePage ? 140 : 200} />
-                  </View>
-                )}
-              </>
-            ) : null}
-
-            <Text
-              allowFontScaling={false}
-              style={[
-                styles.pageText,
-                {
-                  color: colors.text,
-                  fontSize,
-                  lineHeight: fontSize * QURAN_LINE_HEIGHT_RATIO,
-                },
-              ]}
-            >
-              {renderTokens(item)}
-            </Text>
-          </View>
-        </View>
-      );
-    },
+    ({ item }: ListRenderItemInfo<MushafPageContent>) => (
+      <MushafPageItem
+        page={item}
+        pageIndex={item.pageIndex}
+        pageWidth={windowWidth}
+        pageHeight={pageHeight}
+        geometry={geometry}
+        palette={palette}
+        bismillahText={bismillahText}
+        numeralStyle={numeralStyle}
+        fontSize={fontSize}
+        isBookmarked={item.pageIndex === bookmarkedPageIndex}
+      />
+    ),
     [
-      bismillahBlockHeight,
-      bismillahLineHeight,
-      bismillahSize,
       bismillahText,
       bookmarkedPageIndex,
-      bottomReserve,
-      colors.borderStrong,
-      colors.gold,
-      colors.text,
-      densePage,
       fontSize,
-      leftPad,
-      openRowHeight,
-      openRowMargin,
-      ornamentRowHeight,
+      geometry,
+      numeralStyle,
       pageHeight,
-      renderTokens,
-      rightPad,
-      showsSeparateBismillah,
-      surah,
-      surahNumber,
+      palette,
       windowWidth,
     ],
   );
 
-  /* ------------------------------ Header --------------------------------- */
-  const headerContent = surah ? (
-    <View
-      style={[
-        styles.headerBar,
-        {
-          paddingLeft: Math.max(insets.left, spacing.md),
-          paddingRight: Math.max(insets.right, spacing.md),
-        },
-      ]}
-    >
-      <PressableScale
-        onPress={onBack}
-        scaleTo={0.86}
-        haptic="light"
-        style={[styles.headerButton, { backgroundColor: colors.surfaceAlt }]}
-        accessibilityRole="button"
-        accessibilityLabel="العودة إلى قائمة السور"
-      >
-        {/* RTL: "back" points to the right. */}
-        <Ionicons name="arrow-forward" size={21} color={colors.text} />
-      </PressableScale>
+  const displayMeta = currentPage ?? fallbackMeta;
+  const pageSurahNames = currentPage?.surahNames;
+  let headerTitle = 'المصحف الشريف';
+  if (pageSurahNames && pageSurahNames.length === 1) {
+    headerTitle = `سورة ${pageSurahNames[0]}`;
+  } else if (pageSurahNames && pageSurahNames.length > 1) {
+    headerTitle = pageSurahNames.map((name) => `سورة ${name}`).join(' • ');
+  }
 
-      <View style={styles.headerTitleWrap}>
-        <ThemedText numberOfLines={1} style={styles.headerTitle}>
-          سورة {surah.name}
-        </ThemedText>
-        <ThemedText color="textMuted" numberOfLines={1} style={styles.headerSubtitle}>
-          {surah.revelationLabel} • {formatVerseCount(surah.verseCount)}
-        </ThemedText>
-      </View>
-
-      <PressableScale
-        onPress={handleBookmarkPress}
-        disabled={!currentPage}
-        scaleTo={0.86}
-        haptic="selection"
-        style={[
-          styles.bookmarkButton,
-          {
-            backgroundColor: isCurrentPageBookmarked ? colors.goldSoft : colors.surfaceAlt,
-            borderColor: isCurrentPageBookmarked ? colors.gold : 'transparent',
-          },
-        ]}
-        accessibilityRole="button"
-        accessibilityState={{ selected: isCurrentPageBookmarked }}
-        accessibilityLabel={
-          isCurrentPageBookmarked
-            ? 'إزالة علامة التوقف من هذه الصفحة'
-            : 'حفظ علامة التوقف عند هذه الصفحة'
-        }
-      >
-        <Ionicons
-          name={isCurrentPageBookmarked ? 'bookmark' : 'bookmark-outline'}
-          size={19}
-          color={isCurrentPageBookmarked ? colors.gold : colors.textSecondary}
-        />
-      </PressableScale>
-
-      <View style={styles.fontControls}>
-        <PressableScale
-          onPress={decreaseFontSize}
-          disabled={!canDecreaseFont}
-          scaleTo={0.85}
-          haptic="selection"
-          style={[
-            styles.fontButton,
-            { backgroundColor: colors.surfaceAlt, opacity: canDecreaseFont ? 1 : 0.35 },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="تصغير حجم خط المصحف"
-          accessibilityState={{ disabled: !canDecreaseFont }}
-        >
-          <Text style={[styles.fontLetter, { color: colors.text }]}>أ</Text>
-          <Ionicons name="remove" size={11} color={colors.textSecondary} />
-        </PressableScale>
-
-        <PressableScale
-          onPress={increaseFontSize}
-          disabled={!canIncreaseFont}
-          scaleTo={0.85}
-          haptic="selection"
-          style={[
-            styles.fontButton,
-            { backgroundColor: colors.surfaceAlt, opacity: canIncreaseFont ? 1 : 0.35 },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="تكبير حجم خط المصحف"
-          accessibilityState={{ disabled: !canIncreaseFont }}
-        >
-          <Text style={[styles.fontLetterLarge, { color: colors.accent }]}>أ</Text>
-          <Ionicons name="add" size={11} color={colors.accent} />
-        </PressableScale>
-      </View>
-    </View>
-  ) : null;
-
-  /* ------------------------------ Rendering ------------------------------ */
-  if (!surah) {
+  if (!data || pages.length === 0 || !currentPage) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
         <View style={[styles.missing, { paddingTop: insets.top + spacing['2xl'] }]}>
@@ -646,25 +368,23 @@ export function ReadingScreen({
             <Ionicons name="arrow-forward" size={21} color={colors.text} />
           </PressableScale>
           <ThemedText preset="title" align="center" style={styles.missingTitle}>
-            السورة غير متاحة
+            المصحف غير متاح
           </ThemedText>
           <ThemedText color="textMuted" align="center" style={styles.missingText}>
-            تعذّر العثور على نص هذه السورة في الملف المرفق.
+            تعذّر تحميل نص المصحف من الملف المرفق.
           </ThemedText>
         </View>
       </View>
     );
   }
 
-  const listKey = `${surah.number}:${fontSize}:${pages.length}:${Math.round(usableWidth)}x${Math.round(
-    usableHeight,
-  )}:${densePage ? 'dense' : 'full'}:${Math.round(firstPageInsetHeight)}`;
+  const zoomed = fontSize / QURAN_FONT_SIZE.default > 1.001;
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
+    <View style={[styles.root, { backgroundColor: palette.pageBg }]}>
       <View style={[styles.pagesArea, { marginTop: headerHeight }]}>
         <FlatList
-          key={listKey}
+          key={`${Math.round(windowWidth)}x${Math.round(pageHeight)}`}
           ref={listRef}
           data={pages}
           horizontal
@@ -674,14 +394,14 @@ export function ReadingScreen({
           keyExtractor={keyExtractor}
           renderItem={renderPage}
           getItemLayout={getItemLayout}
-          initialScrollIndex={Math.min(currentPageIndex, Math.max(0, pages.length - 1))}
+          initialScrollIndex={clamp(currentPageIndex, 0, pages.length - 1)}
           onScrollToIndexFailed={handleScrollToIndexFailed}
           onViewableItemsChanged={handleViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
           scrollEnabled={pages.length > 1}
-          initialNumToRender={1}
-          maxToRenderPerBatch={2}
-          windowSize={3}
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
+          windowSize={5}
           removeClippedSubviews={false}
         />
       </View>
@@ -693,11 +413,106 @@ export function ReadingScreen({
             height: headerHeight,
             paddingTop: insets.top,
             backgroundColor: colors.background,
-            borderBottomColor: colors.border,
+            borderBottomColor: palette.outerFrame,
           },
         ]}
       >
-        {headerContent}
+        <View
+          style={[
+            styles.headerBar,
+            {
+              paddingLeft: Math.max(insets.left, spacing.md),
+              paddingRight: Math.max(insets.right, spacing.md),
+            },
+          ]}
+        >
+          <PressableScale
+            onPress={onBack}
+            scaleTo={0.86}
+            haptic="light"
+            style={[styles.headerButton, { backgroundColor: colors.surfaceAlt }]}
+            accessibilityRole="button"
+            accessibilityLabel="العودة إلى قائمة السور"
+          >
+            {/* RTL: "back" points to the right. */}
+            <Ionicons name="arrow-forward" size={21} color={colors.text} />
+          </PressableScale>
+
+          <View style={styles.headerTitleWrap}>
+            <ThemedText numberOfLines={1} style={styles.headerTitle}>
+              {headerTitle}
+            </ThemedText>
+            <ThemedText color="textMuted" numberOfLines={1} style={styles.headerSubtitle}>
+              الجزء {formatNumber(displayMeta.juz, numeralStyle)} • الحزب{' '}
+              {formatNumber(displayMeta.hizb, numeralStyle)}
+            </ThemedText>
+          </View>
+
+          <PressableScale
+            onPress={handleBookmarkPress}
+            scaleTo={0.86}
+            haptic="selection"
+            style={[
+              styles.bookmarkButton,
+              {
+                backgroundColor: isCurrentPageBookmarked ? colors.goldSoft : colors.surfaceAlt,
+                borderColor: isCurrentPageBookmarked ? colors.gold : 'transparent',
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isCurrentPageBookmarked }}
+            accessibilityLabel={
+              isCurrentPageBookmarked
+                ? 'إزالة علامة التوقف من هذه الصفحة'
+                : 'حفظ علامة التوقف عند هذه الصفحة'
+            }
+          >
+            <Ionicons
+              name={isCurrentPageBookmarked ? 'bookmark' : 'bookmark-outline'}
+              size={19}
+              color={isCurrentPageBookmarked ? colors.gold : colors.textSecondary}
+            />
+          </PressableScale>
+
+          <View style={styles.fontControls}>
+            <PressableScale
+              onPress={decreaseFontSize}
+              disabled={!canDecreaseFont}
+              scaleTo={0.85}
+              haptic="selection"
+              style={[
+                styles.fontButton,
+                { backgroundColor: colors.surfaceAlt, opacity: canDecreaseFont ? 1 : 0.35 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="تصغير حجم خط المصحف"
+              accessibilityState={{ disabled: !canDecreaseFont }}
+            >
+              <Text style={[styles.fontLetter, { color: colors.text }]}>أ</Text>
+              <Ionicons name="remove" size={11} color={colors.textSecondary} />
+            </PressableScale>
+
+            <PressableScale
+              onPress={increaseFontSize}
+              disabled={!canIncreaseFont}
+              scaleTo={0.85}
+              haptic="selection"
+              style={[
+                styles.fontButton,
+                {
+                  backgroundColor: zoomed ? colors.accentSoft : colors.surfaceAlt,
+                  opacity: canIncreaseFont ? 1 : 0.35,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="تكبير حجم خط المصحف"
+              accessibilityState={{ disabled: !canIncreaseFont }}
+            >
+              <Text style={[styles.fontLetterLarge, { color: colors.accent }]}>أ</Text>
+              <Ionicons name="add" size={11} color={colors.accent} />
+            </PressableScale>
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -716,10 +531,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 20,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
+    borderBottomWidth: 1.5,
     elevation: 6,
     shadowColor: '#000000',
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.08,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
   },
@@ -745,8 +560,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: fontFamily.bold,
-    fontSize: 16.5,
-    lineHeight: 26,
+    fontSize: 16,
+    lineHeight: 25,
   },
   headerSubtitle: {
     fontFamily: fontFamily.medium,
@@ -787,100 +602,6 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 17.5,
     lineHeight: 24,
-  },
-  page: {
-    overflow: 'hidden',
-  },
-  pageInner: {
-    flex: 1,
-    width: '100%',
-    maxWidth: MAX_TEXT_WIDTH,
-    alignSelf: 'center',
-  },
-  pageMetaRow: {
-    height: PAGE_META_HEIGHT,
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  pageSurahWrap: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 5,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  pageSurahText: {
-    fontFamily: fontFamily.semibold,
-    fontSize: 11,
-    lineHeight: 18,
-  },
-  pageNumberText: {
-    fontFamily: fontFamily.medium,
-    fontSize: 11,
-    lineHeight: 18,
-    writingDirection: 'ltr',
-    flexShrink: 0,
-  },
-  pageOpenerRow: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  pageOpenerText: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  pageOpenerTitle: {
-    fontFamily: fontFamily.extrabold,
-    textAlign: 'right',
-  },
-  pageOpenerMetaRow: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: -2,
-  },
-  pageOpenerMetaGold: {
-    fontFamily: fontFamily.semibold,
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  pageOpenerMeta: {
-    fontFamily: fontFamily.medium,
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  pageOpenerDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-  },
-  pageBismillahRow: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pageBismillahText: {
-    fontFamily: fontFamily.quran,
-    textAlign: 'center',
-    writingDirection: 'rtl',
-    width: '100%',
-  },
-  pageOrnamentRow: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pageText: {
-    fontFamily: fontFamily.quran,
-    textAlign: 'right',
-    writingDirection: 'rtl',
-  },
-  marker: {
-    fontFamily: fontFamily.quran,
   },
   missing: {
     flex: 1,
