@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { QURAN_FONT_SIZE, fontFamily } from '../theme';
 import type { NumeralStyle } from '../types';
@@ -341,6 +341,7 @@ export const MushafPageItem = memo(function MushafPageItem({
 
           <Text
             allowFontScaling={false}
+            textBreakStrategy="balanced"
             style={[
               styles.pageText,
               {
@@ -348,7 +349,6 @@ export const MushafPageItem = memo(function MushafPageItem({
                 fontSize: displayedFont,
                 lineHeight,
               },
-              Platform.OS === 'android' ? styles.pageTextAndroid : null,
             ]}
           >
             {children}
@@ -587,9 +587,6 @@ const styles = StyleSheet.create({
     textAlign: 'justify',
     writingDirection: 'rtl',
     includeFontPadding: false,
-  },
-  pageTextAndroid: {
-    textBreakStrategy: 'balanced',
   },
   marker: {
     fontFamily: fontFamily.quran,
