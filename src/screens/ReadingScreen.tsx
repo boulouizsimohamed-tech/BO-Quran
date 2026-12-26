@@ -5,7 +5,6 @@ import {
   View,
   useWindowDimensions,
   type ListRenderItemInfo,
-  type ViewToken,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -69,6 +68,12 @@ interface PendingPosition {
 interface ReadingAnchor {
   surahNumber: number;
   ayahNumber: number;
+}
+
+/** Minimal shape of a FlatList viewability token used by the reader. */
+interface ViewableToken {
+  isViewable: boolean;
+  index: number | undefined;
 }
 
 /**
@@ -468,7 +473,7 @@ export function ReadingScreen({
   }).current;
 
   const handleViewableItemsChanged = useRef(
-    (info: { viewableItems: ViewToken[] }) => {
+    (info: { viewableItems: ViewableToken[] }) => {
       const list = pagesRef.current;
       let bestIndex: number | null = null;
       for (const token of info.viewableItems) {
