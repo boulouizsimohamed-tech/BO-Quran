@@ -87,8 +87,8 @@ export const QURAN_FONT_SIZE = {
 } as const;
 
 /**
- * Line-height ratio for Amiri Quran with `includeFontPadding: false`.
- * Tight enough for a balanced ~14–16 line Mushaf page while vertical
- * clearance padding protects the first/last line's tashkeel from clipping.
+ * Base line-height ratio for Amiri Quran. Android's included font padding and
+ * the final glyph descent are checked against native layout in MushafPage;
+ * top/bottom clearance protects the first/last line's tashkeel.
  */
 export const QURAN_LINE_HEIGHT_RATIO = 1.8;

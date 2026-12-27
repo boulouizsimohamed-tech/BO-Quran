@@ -1,7 +1,8 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, TextLayoutEvent } from 'react-native';
-import { QURAN_FONT_SIZE, fontFamily } from '../theme';
+import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
+import { QURAN_FONT_SIZE, fontFamily, useTheme } from '../theme';
 import type { MushafTextAlign, NumeralStyle } from '../types';
 import { clamp, formatNumber, formatVerseCount } from '../utils/format';
 import {
@@ -101,6 +102,9 @@ export function getMushafPalette(isDark: boolean): MushafPalette {
   };
 }
 
+const lightMushaf = getMushafPalette(false);
+const darkMushaf = getMushafPalette(true);
+
 export interface MushafPageItemProps {
   page: MushafPageContent | null;
   pageIndex: number;
@@ -112,12 +116,12 @@ export interface MushafPageItemProps {
   numeralStyle: NumeralStyle;
   /** Horizontal alignment of the Mushaf text (user-selectable). */
   textAlign?: MushafTextAlign;
-  /** Global reader font-size setting (default = fitted; > default zooms & scrolls). */
+  /** Global reader font-size setting (default = fitted; other sizes reflow). */
   fontSize: number;
   isBookmarked: boolean;
   /** Tapping the page toggles the reader's floating overlay bars. */
   onToggleOverlay?: () => void;
-  onViewportMeasured?: (width: number, height: number) => void;
+  onDynamicOverflow?: (pageIndex: number, startKey: string, overflow: number) => void;
 }
 
 /**
@@ -130,7 +134,7 @@ export interface MushafPageItemProps {
  *    ~96–99% of the inner frame without leaving a bottom gap
  *  - centered page number tucked at the very bottom inside the frame
  *  - standard 604-page Madani pages are auto-fitted; dynamic reflow pages use
- *    their precomputed font size and tuned line height
+ *    their precomputed font size and native overflow feedback
  */
 export const MushafPageItem = memo(function MushafPageItem({
   page,
@@ -145,11 +149,36 @@ export const MushafPageItem = memo(function MushafPageItem({
   fontSize,
   isBookmarked,
   onToggleOverlay,
-  onViewportMeasured,
+  onDynamicOverflow,
 }: MushafPageItemProps) {
+  const { progress } = useTheme();
+  const pageSurfaceStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.value, [0, 1], [lightMushaf.pageBg, darkMushaf.pageBg]),
+  }));
+  const outerFrameStyle = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(progress.value, [0, 1], [lightMushaf.outerFrame, darkMushaf.outerFrame]),
+    backgroundColor: interpolateColor(progress.value, [0, 1], [lightMushaf.pageBg, darkMushaf.pageBg]),
+  }));
+  const innerFrameStyle = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(progress.value, [0, 1], [lightMushaf.innerFrame, darkMushaf.innerFrame]),
+    backgroundColor: interpolateColor(progress.value, [0, 1], [lightMushaf.pageBg, darkMushaf.pageBg]),
+  }));
+  const quranInkStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(progress.value, [0, 1], [lightMushaf.text, darkMushaf.text]),
+  }));
+  const bannerStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.value, [0, 1], [lightMushaf.bannerBg, darkMushaf.bannerBg]),
+    borderColor: interpolateColor(progress.value, [0, 1], [lightMushaf.bannerBorder, darkMushaf.bannerBorder]),
+  }));
   const [measuredViewport, setMeasuredViewport] = useState<{ width: number; height: number } | null>(null);
+  const [footerGuard, setFooterGuard] = useState<{ key: string; value: number }>({ key: '', value: 0 });
+  const guardKey = `${pageIndex}:${pageWidth}:${pageHeight}:${fontSize}:${numeralStyle}:${page?.dynamicStartKey ?? ''}:${page?.heightAdjustment ?? 0}`;
+  const guardKeyRef = useRef(guardKey);
+  guardKeyRef.current = guardKey;
+  const footerGlyphGuard = footerGuard.key === guardKey ? footerGuard.value : 0;
   const contentWidth = measuredViewport?.width ?? geometry.innerWidth;
-  const contentHeight = measuredViewport?.height ?? geometry.innerHeight;
+  const viewportHeight = measuredViewport?.height ?? geometry.innerHeight;
+  const contentHeight = Math.max(40, viewportHeight - footerGlyphGuard);
   const dynamicMode = page?.mode === 'dynamic';
 
   const fit = useMemo(() => {
@@ -172,45 +201,37 @@ export const MushafPageItem = memo(function MushafPageItem({
 
   const [scale, setScale] = useState(1);
   const scaleRef = useRef(1);
-  const [dynamicLineScale, setDynamicLineScale] = useState(1);
-  const dynamicScaleRef = useRef(1);
-  const [overflowing, setOverflowing] = useState(false);
   const [sparseNativeLine, setSparseNativeLine] = useState(false);
+  const reportedOverflowRef = useRef('');
+  const measuredTextHeightRef = useRef<{ key: string; height: number } | null>(null);
   const attemptsRef = useRef(0);
   const lastGoodScaleRef = useRef<number | null>(null);
-  const grewLastRef = useRef(false);
+  const firstBadScaleRef = useRef<number | null>(null);
 
   const dynamicLineHeight = dynamicMode ? page?.lineHeight : undefined;
   const fitKey = `${page?.mode ?? 'mushaf'}:${pageIndex}:${Math.round(contentWidth)}:${Math.round(
     contentHeight,
-  )}:${fontSize}:${numeralStyle}:${dynamicLineHeight ?? ''}`;
+  )}:${fontSize}:${numeralStyle}:${dynamicLineHeight ?? ''}:${page?.heightAdjustment ?? 0}`;
   useEffect(() => {
     attemptsRef.current = 0;
     scaleRef.current = 1;
-    dynamicScaleRef.current = 1;
     lastGoodScaleRef.current = null;
-    grewLastRef.current = false;
+    firstBadScaleRef.current = null;
     setScale(1);
-    setDynamicLineScale(1);
-    setOverflowing(false);
     setSparseNativeLine(false);
+    reportedOverflowRef.current = '';
   }, [fitKey]);
 
   const baseFont = dynamicMode ? fontSize : fit.fontSize;
   const displayedFont = dynamicMode ? fontSize : baseFont * zoomFactor * (zoomed ? 1 : scale);
+  const compactHeader = dynamicMode && page?.compactHeader === true;
 
-  const bannerMetrics = useMemo(() => getBannerMetrics(displayedFont), [displayedFont]);
-  const bismillahMetrics = useMemo(() => getBismillahMetrics(displayedFont), [displayedFont]);
+  const bannerMetrics = useMemo(() => getBannerMetrics(displayedFont, compactHeader), [compactHeader, displayedFont]);
+  const bismillahMetrics = useMemo(() => getBismillahMetrics(displayedFont, compactHeader), [compactHeader, displayedFont]);
   const segmentGap = useMemo(() => getSegmentGap(displayedFont), [displayedFont]);
-  const { lineHeight } = useMemo(() => {
-    if (dynamicMode) {
-      return {
-        lineHeight:
-          (page?.lineHeight ?? getTextMetrics(displayedFont).lineHeight) * dynamicLineScale,
-      };
-    }
-    return getTextMetrics(displayedFont);
-  }, [displayedFont, dynamicLineScale, dynamicMode, page?.lineHeight]);
+  const lineHeight = dynamicMode
+    ? (page?.lineHeight ?? getTextMetrics(displayedFont).lineHeight)
+    : getTextMetrics(displayedFont).lineHeight;
   const textClearance = getTextClearance(displayedFont);
   const cleanBismillahText = useMemo(() => normalizeAyahText(bismillahText), [bismillahText]);
   const effectiveTextAlign = useMemo(
@@ -223,94 +244,106 @@ export const MushafPageItem = memo(function MushafPageItem({
     [contentWidth, displayedFont, page, sparseNativeLine, textAlign],
   );
 
-  const handleNativeLines = useCallback((event: TextLayoutEvent) => {
-    if (textAlign !== 'justify' || sparseNativeLine) return;
+  const handleNativeLines = useCallback((event: TextLayoutEvent, isLastSegment: boolean) => {
+    if (guardKeyRef.current !== guardKey) return;
     const lines = event.nativeEvent.lines;
+    if (isLastSegment && lines.length > 0) {
+      const last = lines[lines.length - 1];
+      // Android's Text layout box does not account for all low Quranic marks.
+      // Reserve the native last-line descent above the separate footer bar.
+      const guard = Math.ceil(Math.min(displayedFont * 0.55, Math.abs(last.descender) + 4));
+      setFooterGuard((current) => {
+        const value = Math.max(current.key === guardKey ? current.value : 0, guard);
+        return current.key === guardKey && current.value === value ? current : { key: guardKey, value };
+      });
+    }
+    if (textAlign !== 'justify' || sparseNativeLine) return;
     // Android's shaped line breaks are authoritative. A short internal line
     // would spread its few spaces across the full frame under justify.
-    if (lines.slice(0, -1).some((line) => line.text.trim().split(/\s+/).length < 6)) {
+    if (lines.slice(0, -1).some((line) => {
+      const words = line.text.trim().split(/\s+/).length;
+      return words < 8 || (words > 1 && (contentWidth - line.width) / (words - 1) > displayedFont * 0.55);
+    })) {
       setSparseNativeLine(true);
     }
-  }, [sparseNativeLine, textAlign]);
+  }, [contentWidth, displayedFont, guardKey, sparseNativeLine, textAlign]);
 
   const applyMeasuredHeight = useCallback(
     (height: number) => {
-      const over = height > contentHeight + 1.5;
-      setOverflowing((previous) => (previous === over ? previous : over));
+      const over = height > contentHeight;
       if (height <= 0) return;
 
-      // Dynamic pages are paginated for a specific font size. Gently fine-tune
-      // only the line height inside a tight natural cap to close any remaining
-      // sliver, and always shrink back if the last line would clip.
+      // Dynamic pages keep their natural line height. Native overflow changes
+      // this page's pagination budget so trailing words move to the next page.
       if (dynamicMode) {
-        if (attemptsRef.current >= 5) return;
-        const current = dynamicScaleRef.current;
-        const maxScale = 1.03;
-        const minScale = 0.96;
-        let next = current;
-        if (height > contentHeight - 4) {
-          const ratio = Math.sqrt(
-            Math.max(0.5, (contentHeight - 2) / Math.max(1, height)),
-          );
-          next = clamp(current * Math.min(0.985, ratio), minScale, 1);
-        } else if (height < contentHeight * 0.965 && current < maxScale) {
-          const ratio = (contentHeight * 0.985) / height;
-          next = clamp(current * Math.min(1.04, ratio), minScale, maxScale);
-        } else {
-          attemptsRef.current = 99;
-          return;
+        if (footerGlyphGuard === 0) return;
+        if (over && page?.dynamicStartKey && reportedOverflowRef.current !== fitKey) {
+          reportedOverflowRef.current = fitKey;
+          onDynamicOverflow?.(pageIndex, page.dynamicStartKey, height - contentHeight);
         }
-        if (Math.abs(next - current) <= 0.003) {
-          attemptsRef.current = 99;
-          return;
-        }
-        attemptsRef.current += 1;
-        dynamicScaleRef.current = next;
-        setDynamicLineScale(next);
         return;
       }
 
-      if (zoomed || attemptsRef.current >= 8) return;
+      if (zoomed) return;
 
       const current = scaleRef.current;
+      if (attemptsRef.current >= 12) {
+        if (over && lastGoodScaleRef.current != null && current !== lastGoodScaleRef.current) {
+          scaleRef.current = lastGoodScaleRef.current;
+          setScale(lastGoodScaleRef.current);
+        }
+        return;
+      }
       let next = current;
-      let grew = false;
 
       if (over) {
-        if (grewLastRef.current && lastGoodScaleRef.current != null) {
-          // The last growth step wrapped onto an extra line: fall back to the
-          // last non-overflowing fit so nothing ever clips.
-          next = lastGoodScaleRef.current;
-          attemptsRef.current = 99;
+        firstBadScaleRef.current = current;
+        if (lastGoodScaleRef.current != null && lastGoodScaleRef.current < current) {
+          // A newly wrapped line crossed the fit boundary. Search between the
+          // last native fit and this overflow instead of leaving a large gap.
+          next = (lastGoodScaleRef.current + current) / 2;
         } else {
           const ratio = Math.sqrt(Math.max(0.2, (contentHeight - 2) / Math.max(1, height)));
           next = clamp(current * Math.min(0.985, ratio), 0.5, 1.3);
         }
       } else {
         lastGoodScaleRef.current = current;
-        if (autoFit && height < contentHeight * 0.925) {
-          const ratio = (contentHeight * 0.955) / height;
-          next = clamp(current * Math.min(1.05, ratio), 0.5, 1.3);
-          grew = next > current + 0.003;
+        if (autoFit && height < contentHeight * 0.965) {
+          if (firstBadScaleRef.current != null && firstBadScaleRef.current > current) {
+            next = (current + firstBadScaleRef.current) / 2;
+          } else {
+            const ratio = (contentHeight * 0.985) / height;
+            next = clamp(current * Math.min(1.05, ratio), 0.5, 1.3);
+          }
         }
       }
 
-      grewLastRef.current = grew;
       if (Math.abs(next - current) > 0.003) {
         attemptsRef.current += 1;
         scaleRef.current = next;
         setScale(next);
       }
     },
-    [autoFit, contentHeight, dynamicMode, zoomed],
+    [autoFit, contentHeight, dynamicMode, fitKey, footerGlyphGuard, onDynamicOverflow, page?.dynamicStartKey, pageIndex, zoomed],
   );
 
   const handleTextLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      applyMeasuredHeight(event.nativeEvent.layout.height);
+      if (guardKeyRef.current !== guardKey) return;
+      const height = event.nativeEvent.layout.height;
+      measuredTextHeightRef.current = { key: guardKey, height };
+      applyMeasuredHeight(height);
     },
-    [applyMeasuredHeight],
+    [applyMeasuredHeight, guardKey],
   );
+  useEffect(() => {
+    // The native text height may remain unchanged when only its footer guard
+    // changes. Recheck that same page against the newly guarded viewport.
+    const measured = measuredTextHeightRef.current;
+    if (footerGlyphGuard > 0 && measured?.key === guardKey) {
+      applyMeasuredHeight(measured.height);
+    }
+  }, [footerGlyphGuard, guardKey]);
 
   const renderSegment = useCallback(
     (segment: MushafSegment, segmentIndex: number, totalSegments: number) => {
@@ -350,16 +383,15 @@ export const MushafPageItem = memo(function MushafPageItem({
           style={segmentIndex < totalSegments - 1 ? { marginBottom: segmentGap } : undefined}
         >
           {segment.showsBanner ? (
-            <View
+            <Animated.View
               style={[
                 styles.banner,
                 {
                   height: bannerMetrics.height,
                   marginBottom: bannerMetrics.gap,
                   paddingVertical: bannerMetrics.padV,
-                  backgroundColor: palette.bannerBg,
-                  borderColor: palette.bannerBorder,
                 },
+                bannerStyle,
               ]}
               accessibilityRole="header"
               accessibilityLabel={`سورة ${surah.name}، رقم ${formatNumber(
@@ -367,14 +399,18 @@ export const MushafPageItem = memo(function MushafPageItem({
                 numeralStyle,
               )}، ${formatVerseCount(surah.verseCount, numeralStyle)}`}
             >
-              <StarMark
-                size={clamp(Math.round(bannerMetrics.titleSize * 1.15), 14, 24)}
-                color={palette.bannerStar}
-                secondary={palette.bannerStarSecondary}
-                filledCenter={false}
-              />
+              {!compactHeader ? (
+                <StarMark
+                  size={clamp(Math.round(bannerMetrics.titleSize * 1.15), 14, 24)}
+                  color={palette.bannerStar}
+                  secondary={palette.bannerStarSecondary}
+                  filledCenter={false}
+                />
+              ) : null}
               <Text
                 numberOfLines={1}
+                adjustsFontSizeToFit={compactHeader}
+                minimumFontScale={0.75}
                 allowFontScaling={false}
                 style={[
                   styles.bannerTitle,
@@ -387,8 +423,26 @@ export const MushafPageItem = memo(function MushafPageItem({
               >
                 سورة {surah.name}
               </Text>
-              <View style={[styles.bannerDot, { backgroundColor: palette.bannerMeta }]} />
-              <Text
+              {compactHeader && segment.showsBismillah ? (
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  allowFontScaling={false}
+                  style={[
+                    styles.inlineBismillah,
+                    {
+                      color: palette.bannerMeta,
+                      fontSize: bismillahMetrics.size,
+                      lineHeight: bismillahMetrics.lineHeight,
+                    },
+                  ]}
+                >
+                  {cleanBismillahText}
+                </Text>
+              ) : null}
+              {!compactHeader ? <View style={[styles.bannerDot, { backgroundColor: palette.bannerMeta }]} /> : null}
+              {!compactHeader ? <Text
                 numberOfLines={1}
                 allowFontScaling={false}
                 style={[
@@ -402,11 +456,11 @@ export const MushafPageItem = memo(function MushafPageItem({
               >
                 رقم {formatNumber(surah.number, numeralStyle)} •{' '}
                 {formatVerseCount(surah.verseCount, numeralStyle)}
-              </Text>
-            </View>
+              </Text> : null}
+            </Animated.View>
           ) : null}
 
-          {segment.showsBismillah ? (
+          {segment.showsBismillah && !compactHeader ? (
             <View
               style={[
                 styles.bismillahRow,
@@ -437,36 +491,38 @@ export const MushafPageItem = memo(function MushafPageItem({
             </View>
           ) : null}
 
-          <Text
+          <Animated.Text
             allowFontScaling={false}
             textBreakStrategy="simple"
-            onTextLayout={handleNativeLines}
+            onTextLayout={(event) => handleNativeLines(event, segmentIndex === totalSegments - 1)}
             style={[
               styles.pageText,
               {
-                color: palette.text,
                 fontSize: displayedFont,
                 lineHeight,
                 textAlign: effectiveTextAlign,
               },
+              quranInkStyle,
             ]}
           >
             {children}
-          </Text>
+          </Animated.Text>
         </View>
       );
     },
     [
       bismillahMetrics,
       bannerMetrics,
+      bannerStyle,
       cleanBismillahText,
+      compactHeader,
       displayedFont,
-      dynamicMode,
       effectiveTextAlign,
       handleNativeLines,
       lineHeight,
       numeralStyle,
       palette,
+      quranInkStyle,
       segmentGap,
     ],
   );
@@ -502,9 +558,10 @@ export const MushafPageItem = memo(function MushafPageItem({
   )}`;
 
   return (
-    <View
+    <Animated.View
       style={[
         styles.page,
+        pageSurfaceStyle,
         {
           width: pageWidth,
           height: pageHeight,
@@ -516,23 +573,19 @@ export const MushafPageItem = memo(function MushafPageItem({
       ]}
     >
       <View style={styles.pageInner}>
-        <View
+        <Animated.View
           style={[
             styles.frameOuter,
-            {
-              borderColor: palette.outerFrame,
-              backgroundColor: palette.pageBg,
-            },
+            outerFrameStyle,
           ]}
         >
-          <View
+          <Animated.View
             style={[
               styles.frameInner,
               {
-                borderColor: palette.innerFrame,
                 padding: geometry.framePad,
-                backgroundColor: palette.pageBg,
               },
+              innerFrameStyle,
             ]}
           >
             <View
@@ -562,24 +615,15 @@ export const MushafPageItem = memo(function MushafPageItem({
               </Text>
             </View>
 
-            <ScrollView
-              style={styles.pageScroll}
+            <View
+              style={[styles.pageScroll, { paddingHorizontal: geometry.textPadX }]}
               onLayout={(event) => {
                 const { width, height } = event.nativeEvent.layout;
                 const actualWidth = Math.max(80, width - geometry.textPadX * 2);
-                if (height > 0 && (Math.abs(actualWidth - contentWidth) > 1 || Math.abs(height - contentHeight) > 1)) {
+                if (height > 0 && (Math.abs(actualWidth - contentWidth) > 1 || Math.abs(height - viewportHeight) > 1)) {
                   setMeasuredViewport({ width: actualWidth, height });
                 }
-                if (height > 0) onViewportMeasured?.(actualWidth, height);
               }}
-              contentContainerStyle={[
-                styles.pageScrollContent,
-                { paddingHorizontal: geometry.textPadX },
-              ]}
-              showsVerticalScrollIndicator={overflowing}
-              bounces={false}
-              overScrollMode="never"
-              scrollEnabled={zoomed || overflowing}
             >
               <Pressable
                 onPress={onToggleOverlay}
@@ -601,7 +645,7 @@ export const MushafPageItem = memo(function MushafPageItem({
                   )}
                 </View>
               </Pressable>
-            </ScrollView>
+            </View>
 
             <View
               style={[styles.pageNumberBar, { height: geometry.pageNumberHeight }]}
@@ -639,10 +683,10 @@ export const MushafPageItem = memo(function MushafPageItem({
                 <View style={[styles.bookmarkNotch, { borderTopColor: palette.pageBg }]} />
               </View>
             ) : null}
-          </View>
-        </View>
+          </Animated.View>
+        </Animated.View>
       </View>
-    </View>
+    </Animated.View>
   );
 });
 
@@ -697,9 +741,6 @@ const styles = StyleSheet.create({
   pageScroll: {
     flex: 1,
   },
-  pageScrollContent: {
-    flexGrow: 1,
-  },
   pageTapArea: {
     flexGrow: 1,
   },
@@ -731,6 +772,14 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
     includeFontPadding: false,
     flexShrink: 1,
+  },
+  inlineBismillah: {
+    fontFamily: fontFamily.quran,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+    includeFontPadding: true,
+    flex: 1,
+    minWidth: 0,
   },
   bannerMeta: {
     fontFamily: fontFamily.semibold,

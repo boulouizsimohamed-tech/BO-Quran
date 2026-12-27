@@ -1128,7 +1128,8 @@ export function ReaderMenuSheet({
                     key={option.mode}
                     onPress={(event) => {
                       const origin = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-                      closeThen(() => setThemeMode(option.mode, origin));
+                      setThemeMode(option.mode, origin);
+                      onClose();
                     }}
                     scaleTo={0.96}
                     haptic="selection"

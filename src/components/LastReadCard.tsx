@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
 import type { LastRead, ReadingBookmark, Surah } from '../types';
 import { useSettings } from '../context/SettingsContext';
-import { cardShadow, fontFamily, radius, spacing, useTheme } from '../theme';
+import { cardShadow, fontFamily, radius, spacing } from '../theme';
 import { clamp, formatNumber, formatVerseCount } from '../utils/format';
 import { PressableScale } from './PressableScale';
 import { StarMark } from './Ornament';
@@ -36,7 +36,6 @@ export function LastReadCard({
   bookmarkedSurah,
   onResume,
 }: LastReadCardProps) {
-  const { isDark } = useTheme();
   const { numeralStyle } = useSettings();
 
   const activeBookmark = bookmark && bookmarkedSurah ? bookmark : null;
@@ -72,9 +71,7 @@ export function LastReadCard({
         )}`
       : `ابدأ القراءة من سورة ${surah.name}`;
 
-  const gradient = isDark
-    ? (['#0F766E', '#0C5952', '#0B3F3C'] as const)
-    : (['#119488', '#0F766E', '#0B5A54'] as const);
+  const gradient = ['#0F766E', '#0C5952', '#0B3F3C'] as const;
 
   return (
     <Animated.View

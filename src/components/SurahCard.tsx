@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
@@ -48,6 +48,7 @@ function SurahCardComponent({
 }: SurahCardProps) {
   const { colors, isDark } = useTheme();
   const reducedMotion = useReducedMotion();
+  const { width: windowWidth } = useWindowDimensions();
   const { numeralStyle } = useSettings();
   const surface = useThemeColor('surface');
   const accentSoft = useThemeColor('accentSoft');
@@ -82,7 +83,12 @@ function SurahCardComponent({
           accessibilityLabel={`سورة ${surah.name}، ${surah.revelationLabel}، ${formatVerseCount(surah.verseCount, numeralStyle)}`}
           accessibilityHint="اضغط لفتح السورة للقراءة"
         >
-          <CalligraphicSurahName name={surah.name} color={isActiveTrack ? colors.accent : colors.gold} />
+          <CalligraphicSurahName
+            name={surah.name}
+            tone={isActiveTrack ? 'accent' : 'gold'}
+            width={Math.max(104, Math.min(122, windowWidth * 0.31))}
+            height={60}
+          />
           <View style={styles.info}>
             <ThemedText preset="subtitle" numberOfLines={1} style={styles.name}>
               {surah.name}
@@ -147,7 +153,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: radius.md,
   },

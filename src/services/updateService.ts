@@ -7,7 +7,7 @@ const GITHUB_HEADERS = {
   Accept: 'application/vnd.github+json',
   'User-Agent': 'BO-Quran-App',
 };
-const FALLBACK_VERSION = '1.0.2';
+const FALLBACK_VERSION = '1.0.3';
 
 const UPDATE_STATE_KEY = 'sakinah:v1:update-check-state';
 /** Background startup checks run at most once per 24 hours. */
@@ -21,7 +21,7 @@ export interface UpdateApkAsset {
 }
 
 export interface UpdateInfo {
-  /** Normalised version without a leading "v" (e.g. "1.0.2"). */
+  /** Normalised version without a leading "v" (e.g. "1.0.3"). */
   version: string;
   tagName: string;
   title: string;
@@ -80,7 +80,7 @@ function normalizeVersionTag(version: string): string {
 
 /**
  * Compares two semver-like version strings, stripping a leading "v"/"V" and
- * ignoring prerelease/build suffixes safely (so "v1.0.2-beta" equals "1.0.2").
+ * ignoring prerelease/build suffixes safely (so "v1.0.3-beta" equals "1.0.3").
  * Returns 1 when remote is newer, -1 when older, 0 when equal.
  */
 export function compareVersions(remote: string, current: string): number {

@@ -29,6 +29,12 @@ export interface DynamicPaginationOptions {
   width: number;
   /** Inner text height available inside the page frame (px). */
   height: number;
+  /** Native layout overflow corrections, keyed by the first word on a page. */
+  heightAdjustments?: Readonly<Record<string, number>>;
+}
+
+export function dynamicPageStartKey(surahNumber: number, ayahNumber: number, wordOffset: number): string {
+  return `${surahNumber}:${ayahNumber}:${wordOffset}`;
 }
 
 interface FlatAyah {
@@ -56,7 +62,7 @@ const pageCache = new WeakMap<QuranData, Map<string, MushafPageContent[]>>();
 /** Soft target: dynamic pages fill ~99% of the frame after vertical clearance. */
 const TARGET_FILL_RATIO = 0.992;
 /** Residual line-height tuning so pages close remaining slivers without airy spacing. */
-const MAX_LINE_HEIGHT_GROWTH = 0.06;
+const MAX_LINE_HEIGHT_GROWTH = 0.025;
 const MAX_CACHED_PAGINATIONS = 24;
 
 /* -------------------------------------------------------------------------- */
@@ -102,21 +108,26 @@ function computeDynamicPages(
   fontSize: number,
   width: number,
   height: number,
+  heightAdjustments: Readonly<Record<string, number>>,
 ): MushafPageContent[] {
   const flat = flattenQuran(data);
   if (flat.length === 0) return [];
 
   const baseLineHeight = fontSize * QURAN_LINE_HEIGHT_RATIO;
-  const bannerMetrics = getBannerMetrics(fontSize);
-  const bismillahMetrics = getBismillahMetrics(fontSize);
+  const fullBanner = getBannerMetrics(fontSize);
+  const fullBismillah = getBismillahMetrics(fontSize);
   const segmentGap = getSegmentGap(fontSize);
   const usableWidthEm = getUsableWidthEm(width, fontSize);
   // Reserve asymmetric top/bottom clearance for tashkeel on the first/last line.
   const clearance = getTextClearance(fontSize);
-  const heightBudget = Math.max(
+  const baseHeightBudget = Math.max(
     baseLineHeight,
     height - clearance.top - clearance.bottom,
   );
+  const compactHeader = baseHeightBudget <
+    fullBanner.height + fullBanner.gap + fullBismillah.height + fullBismillah.gap + baseLineHeight + 4;
+  const bannerMetrics = getBannerMetrics(fontSize, compactHeader);
+  const bismillahMetrics = getBismillahMetrics(fontSize, compactHeader);
 
   const pages: MushafPageContent[] = [];
   let flatIndex = 0;
@@ -126,6 +137,10 @@ function computeDynamicPages(
 
   while (flatIndex < flat.length && guard < 100_000) {
     guard += 1;
+    const start = flat[flatIndex];
+    const startKey = dynamicPageStartKey(start.surah.number, start.ayahNumber, wordOffset);
+    const heightAdjustment = Math.max(0, heightAdjustments[startKey] ?? 0);
+    const heightBudget = Math.max(baseLineHeight, baseHeightBudget - heightAdjustment);
 
     let builtPage: MushafPageContent | null = null;
 
@@ -337,6 +352,9 @@ function computeDynamicPages(
         surahNames,
         mode: 'dynamic',
         lineHeight: baseLineHeight + lineDelta,
+        dynamicStartKey: startKey,
+        heightAdjustment,
+        compactHeader,
         standardPageNumber: mushafIndex + 1,
       };
     }
@@ -364,6 +382,8 @@ export function buildDynamicMushafPages(
   const fontSize = clamp(Math.round(options.fontSize * 2) / 2, 9, 60);
   const width = Math.max(80, Math.round(options.width));
   const height = Math.max(60, Math.round(options.height));
+  const heightAdjustments = options.heightAdjustments ?? {};
+  const hasCorrections = Object.keys(heightAdjustments).length > 0;
 
   let cacheForData = pageCache.get(data);
   if (!cacheForData) {
@@ -371,10 +391,11 @@ export function buildDynamicMushafPages(
     pageCache.set(data, cacheForData);
   }
   const cacheKey = `${fontSize}|${width}|${height}`;
-  const cached = cacheForData.get(cacheKey);
+  const cached = hasCorrections ? undefined : cacheForData.get(cacheKey);
   if (cached) return cached;
 
-  const pages = computeDynamicPages(data, fontSize, width, height);
+  const pages = computeDynamicPages(data, fontSize, width, height, heightAdjustments);
+  if (hasCorrections) return pages;
   if (cacheForData.size >= MAX_CACHED_PAGINATIONS) {
     const oldestKey = cacheForData.keys().next().value;
     if (oldestKey !== undefined) cacheForData.delete(oldestKey);
@@ -425,4 +446,29 @@ export function findDynamicPageIndexForVerse(
     }
   }
   return clamp(answer, 0, pages.length - 1);
+}
+
+/** Keep the first word of a visible reflow page in view after repagination. */
+export function findDynamicPageIndexForStartKey(
+  pages: readonly MushafPageContent[],
+  startKey: string,
+): number {
+  const [surah, ayah, word] = startKey.split(':').map(Number);
+  if (!Number.isFinite(surah) || !Number.isFinite(ayah) || !Number.isFinite(word)) return 0;
+  const target = surah * 1_000_000 + ayah * 1_000 + word;
+  let low = 0;
+  let high = pages.length - 1;
+  let answer = 0;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const [s, a, w] = (pages[mid].dynamicStartKey ?? '0:0:0').split(':').map(Number);
+    const key = s * 1_000_000 + a * 1_000 + w;
+    if (key <= target) {
+      answer = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return answer;
 }

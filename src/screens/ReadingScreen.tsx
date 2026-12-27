@@ -7,7 +7,7 @@ import {
   type ListRenderItemInfo,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInUp, interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DuaKhatmModal } from '../components/DuaKhatmModal';
 import {
@@ -27,10 +27,11 @@ import { ThemedText } from '../components/ThemedText';
 import { useAudioState } from '../context/AudioContext';
 import { useQuran } from '../context/QuranContext';
 import { useSettings } from '../context/SettingsContext';
-import { QURAN_FONT_SIZE, fontFamily, layout, spacing, useTheme } from '../theme';
+import { QURAN_FONT_SIZE, QURAN_LINE_HEIGHT_RATIO, fontFamily, layout, spacing, useTheme } from '../theme';
 import { clamp, formatNumber } from '../utils/format';
 import {
   buildDynamicMushafPages,
+  findDynamicPageIndexForStartKey,
   findDynamicPageIndexForVerse,
 } from '../utils/dynamicPagination';
 import {
@@ -38,6 +39,7 @@ import {
   buildMushafPage,
   getMushafPageStartVerse,
   getPageIndexForVerse,
+  getTextClearance,
   resolveMushafPageIndex,
   type MushafPageContent,
 } from '../utils/mushaf';
@@ -59,6 +61,7 @@ const SAVE_DEBOUNCE_MS = 320;
 const META_ROW_GAP = 2;
 /** Small pause after the menu sheet animates away before a modal can present. */
 const MODAL_PRESENT_DELAY_MS = 160;
+const EMPTY_HEIGHT_ADJUSTMENTS: Readonly<Record<string, number>> = {};
 
 interface PendingPosition {
   surahNumber: number;
@@ -68,6 +71,8 @@ interface PendingPosition {
 interface ReadingAnchor {
   surahNumber: number;
   ayahNumber: number;
+  /** First word of the visible dynamic page, when an ayah spans pages. */
+  startKey?: string;
 }
 
 /** Minimal shape of a FlatList viewability token used by the reader. */
@@ -122,7 +127,10 @@ export function ReadingScreen({
 }: ReadingScreenProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, progress } = useTheme();
+  const readerBackgroundStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(progress.value, [0, 1], ['#FBF7EC', '#0B1C1B']),
+  }));
   const { data, bismillahText } = useQuran();
   const audio = useAudioState();
   const {
@@ -182,16 +190,17 @@ export function ReadingScreen({
     };
   }, [bottomPad, framePad, leftPad, metaHeight, pageHeight, rightPad, textPadX, topPad, windowWidth]);
 
-  const [measuredTextViewport, setMeasuredTextViewport] = useState<{ width: number; height: number } | null>(null);
-  useEffect(() => setMeasuredTextViewport(null), [geometry.innerWidth, geometry.innerHeight]);
-  const handleViewportMeasured = useCallback((width: number, height: number) => {
-    setMeasuredTextViewport((current) =>
-      current && Math.abs(current.width - width) < 1 && Math.abs(current.height - height) < 1
-        ? current : { width, height },
-    );
-  }, []);
-  const paginationWidth = measuredTextViewport?.width ?? geometry.innerWidth;
-  const paginationHeight = measuredTextViewport?.height ?? geometry.innerHeight;
+  // Frame geometry is shared by every page. Native viewport/text measurements
+  // stay inside MushafPage; mounting an adjacent page must not repaginate the
+  // entire FlatList halfway through a swipe.
+  const paginationWidth = Math.round(geometry.innerWidth);
+  const paginationHeight = Math.round(geometry.innerHeight);
+  const layoutKey = `${fontSize}:${paginationWidth}:${paginationHeight}`;
+  const [dynamicHeightState, setDynamicHeightState] = useState<{ key: string; values: Record<string, number> }>(
+    { key: layoutKey, values: {} },
+  );
+  const dynamicHeightAdjustments = dynamicHeightState.key === layoutKey
+    ? dynamicHeightState.values : EMPTY_HEIGHT_ADJUSTMENTS;
 
   const palette = useMemo(() => getMushafPalette(isDark), [isDark]);
 
@@ -216,15 +225,19 @@ export function ReadingScreen({
       fontSize,
       width: paginationWidth,
       height: paginationHeight,
+      heightAdjustments: dynamicHeightAdjustments,
     });
-  }, [data, dynamicActive, fontSize, paginationHeight, paginationWidth]);
+  }, [data, dynamicActive, dynamicHeightAdjustments, fontSize, paginationHeight, paginationWidth]);
 
   const pages = dynamicActive ? dynamicPages : standardPages;
   const pagesRef = useRef(pages);
+  const previousPagesRef = useRef(pages);
+  const pagesChanged = previousPagesRef.current !== pages;
+  previousPagesRef.current = pages;
   pagesRef.current = pages;
   const pageCount = pages.length;
   const paginationKey = dynamicActive
-    ? `dynamic:${fontSize}:${Math.round(paginationWidth)}:${Math.round(paginationHeight)}`
+    ? `dynamic:${layoutKey}`
     : 'mushaf';
 
   const routeKey = `${surahNumber}:${startAyah}:${startPageIndex ?? ''}`;
@@ -237,6 +250,76 @@ export function ReadingScreen({
   const currentPageIndexRef = useRef(currentPageIndex);
   const paginationKeyRef = useRef(paginationKey);
   const previousRouteKeyRef = useRef(routeKey);
+  const swipeRef = useRef(false);
+  const visibleCandidateRef = useRef<number | null>(null);
+  const pendingOverflowRef = useRef<Record<string, number>>({});
+  const correctionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressViewabilityRef = useRef(false);
+
+  const flushDynamicOverflow = useCallback(() => {
+    if (swipeRef.current) return;
+    const visibleIndex = currentPageIndexRef.current;
+    const corrections: Record<string, number> = {};
+    // Prepare the next page while idle so it does not visibly reflow as the
+    // user swipes onto it. Never alter pagination during the gesture itself.
+    for (const index of [visibleIndex, visibleIndex + 1]) {
+      const startKey = pagesRef.current[index]?.dynamicStartKey;
+      if (!startKey) continue;
+      const overflow = pendingOverflowRef.current[startKey];
+      if (overflow > 1) {
+        corrections[startKey] = overflow;
+        delete pendingOverflowRef.current[startKey];
+      }
+    }
+    if (Object.keys(corrections).length === 0) return;
+    const clearance = getTextClearance(fontSize);
+    const maximum = Math.max(
+      0,
+      paginationHeight - clearance.top - clearance.bottom - fontSize * QURAN_LINE_HEIGHT_RATIO,
+    );
+    setDynamicHeightState((current) => {
+      const values = current.key === layoutKey ? current.values : {};
+      const nextValues = { ...values };
+      let changed = false;
+      for (const [startKey, overflow] of Object.entries(corrections)) {
+        const previous = values[startKey] ?? 0;
+        const next = Math.min(maximum, previous + Math.ceil(overflow + 4));
+        if (next > previous) {
+          nextValues[startKey] = next;
+          changed = true;
+        }
+      }
+      if (!changed) return current;
+      suppressViewabilityRef.current = true;
+      return { key: layoutKey, values: nextValues };
+    });
+  }, [fontSize, layoutKey, paginationHeight]);
+
+  const scheduleDynamicOverflow = useCallback(() => {
+    if (correctionTimerRef.current) clearTimeout(correctionTimerRef.current);
+    correctionTimerRef.current = setTimeout(() => {
+      correctionTimerRef.current = null;
+      flushDynamicOverflow();
+    }, 140);
+  }, [flushDynamicOverflow]);
+
+  const handleDynamicOverflow = useCallback((pageIndex: number, startKey: string, overflow: number) => {
+    if (overflow <= 1 || pagesRef.current[pageIndex]?.dynamicStartKey !== startKey) return;
+    pendingOverflowRef.current[startKey] = Math.max(pendingOverflowRef.current[startKey] ?? 0, overflow);
+    if (!swipeRef.current && pageIndex >= currentPageIndexRef.current && pageIndex <= currentPageIndexRef.current + 1) {
+      scheduleDynamicOverflow();
+    }
+  }, [scheduleDynamicOverflow]);
+
+  useEffect(() => {
+    pendingOverflowRef.current = {};
+    if (correctionTimerRef.current) clearTimeout(correctionTimerRef.current);
+  }, [paginationKey]);
+  useEffect(() => () => {
+    if (correctionTimerRef.current) clearTimeout(correctionTimerRef.current);
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+  }, []);
 
   // The verse the reader is anchored to. Updated only when the reader
   // navigates (swipe, jump, open, bookmark); changing font size or rotating
@@ -246,6 +329,7 @@ export function ReadingScreen({
       ? {
           surahNumber: pages[targetPageIndex].firstSurah.number,
           ayahNumber: pages[targetPageIndex].firstAyah,
+          startKey: pages[targetPageIndex].dynamicStartKey,
         }
       : null,
   );
@@ -253,11 +337,13 @@ export function ReadingScreen({
   /* ---------------- Pagination change: preserve reading position ---------- */
   const paginationChanged = paginationKeyRef.current !== paginationKey;
   let activePageIndex = currentPageIndex;
-  if (paginationChanged) {
+  if (paginationChanged || (dynamicActive && pagesChanged)) {
     const anchor = anchorRef.current;
     if (anchor && pages.length > 0) {
       activePageIndex = dynamicActive
-        ? findDynamicPageIndexForVerse(pages, anchor.surahNumber, anchor.ayahNumber)
+        ? anchor.startKey
+          ? findDynamicPageIndexForStartKey(pages, anchor.startKey)
+          : findDynamicPageIndexForVerse(pages, anchor.surahNumber, anchor.ayahNumber)
         : clamp(getPageIndexForVerse(anchor.surahNumber, anchor.ayahNumber), 0, pages.length - 1);
     } else {
       activePageIndex = targetPageIndex;
@@ -412,6 +498,7 @@ export function ReadingScreen({
         anchorRef.current = {
           surahNumber: page.firstSurah.number,
           ayahNumber: page.firstAyah,
+          startKey: page.dynamicStartKey,
         };
       }
       const listInstance = listRef.current;
@@ -443,6 +530,7 @@ export function ReadingScreen({
       anchorRef.current = {
         surahNumber: page.firstSurah.number,
         ayahNumber: page.firstAyah,
+        startKey: page.dynamicStartKey,
       };
     }
     if (currentPageIndexRef.current !== targetPageIndex) {
@@ -450,27 +538,35 @@ export function ReadingScreen({
     }
   }, [jumpToPageIndex, pages, targetPageIndex]);
 
-  /* ---------------- Apply pagination changes (render -> effect) ----------- */
+  /* ------------ Reposition only after a genuine geometry/reflow change --- */
   useEffect(() => {
-    if (paginationKeyRef.current === paginationKey) {
-      // Keep the ref aligned when nothing changed this render.
-      return;
-    }
+    const geometryChanged = paginationKeyRef.current !== paginationKey;
+    if (!geometryChanged && !pagesChanged) return;
     paginationKeyRef.current = paginationKey;
     const index = clamp(activePageIndex, 0, Math.max(0, pages.length - 1));
     currentPageIndexRef.current = index;
-    setCurrentPageIndex(index);
-    setOverlayVisible(false);
+    setCurrentPageIndex((current) => current === index ? current : index);
+    if (geometryChanged) setOverlayVisible(false);
     if (!anchorRef.current) {
       const page = pages[index];
       if (page) {
         anchorRef.current = {
           surahNumber: page.firstSurah.number,
           ayahNumber: page.firstAyah,
+          startKey: page.dynamicStartKey,
         };
       }
     }
-  }, [activePageIndex, pages, paginationKey]);
+    // A content correction leaves the list mounted. Move only if its page
+    // index actually changed, and only after the gesture has settled.
+    if (!geometryChanged && index !== currentPageIndex && !swipeRef.current) {
+      requestAnimationFrame(() => listRef.current?.scrollToIndex({ index, animated: false }));
+    }
+    requestAnimationFrame(() => {
+      suppressViewabilityRef.current = false;
+      scheduleDynamicOverflow();
+    });
+  }, [activePageIndex, currentPageIndex, pages, pagesChanged, paginationKey, scheduleDynamicOverflow]);
 
   /* --------------------- Navigate when the route changes ------------------ */
   useEffect(() => {
@@ -486,6 +582,34 @@ export function ReadingScreen({
     minimumViewTime: 60,
   }).current;
 
+  const commitVisiblePage = useCallback((index: number) => {
+    const list = pagesRef.current;
+    if (index < 0 || index >= list.length) return;
+    if (index !== currentPageIndexRef.current) {
+      currentPageIndexRef.current = index;
+      setCurrentPageIndex(index);
+    }
+    const page = list[index];
+    anchorRef.current = {
+      surahNumber: page.firstSurah.number,
+      ayahNumber: page.firstAyah,
+      startKey: page.dynamicStartKey,
+    };
+    scheduleDynamicOverflow();
+  }, [scheduleDynamicOverflow]);
+  const commitVisiblePageRef = useRef(commitVisiblePage);
+  commitVisiblePageRef.current = commitVisiblePage;
+
+  const settleSwipe = useCallback(() => {
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = null;
+    swipeRef.current = false;
+    const candidate = visibleCandidateRef.current;
+    visibleCandidateRef.current = null;
+    if (candidate != null) commitVisiblePage(candidate);
+    else scheduleDynamicOverflow();
+  }, [commitVisiblePage, scheduleDynamicOverflow]);
+
   const handleViewableItemsChanged = useRef(
     (info: { viewableItems: ViewableToken[] }) => {
       const list = pagesRef.current;
@@ -495,16 +619,12 @@ export function ReadingScreen({
         if (token.index < 0 || token.index >= list.length) continue;
         if (bestIndex == null || token.index < bestIndex) bestIndex = token.index;
       }
-      if (bestIndex == null || bestIndex === currentPageIndexRef.current) return;
-      currentPageIndexRef.current = bestIndex;
-      setCurrentPageIndex(bestIndex);
-      const page = list[bestIndex];
-      if (page) {
-        anchorRef.current = {
-          surahNumber: page.firstSurah.number,
-          ayahNumber: page.firstAyah,
-        };
+      if (bestIndex == null) return;
+      if (swipeRef.current || suppressViewabilityRef.current) {
+        visibleCandidateRef.current = bestIndex;
+        return;
       }
+      commitVisiblePageRef.current(bestIndex);
     },
   ).current;
 
@@ -617,7 +737,7 @@ export function ReadingScreen({
         fontSize={fontSize}
         isBookmarked={item.pageIndex === bookmarkedPageIndex}
         onToggleOverlay={toggleOverlay}
-        onViewportMeasured={handleViewportMeasured}
+        onDynamicOverflow={handleDynamicOverflow}
       />
     ),
     [
@@ -625,7 +745,7 @@ export function ReadingScreen({
       bookmarkedPageIndex,
       fontSize,
       geometry,
-      handleViewportMeasured,
+      handleDynamicOverflow,
       mushafTextAlign,
       numeralStyle,
       pageHeight,
@@ -690,7 +810,7 @@ export function ReadingScreen({
       : 10);
 
   return (
-    <View style={[styles.root, { backgroundColor: palette.pageBg }]}>
+    <Animated.View style={[styles.root, readerBackgroundStyle]}>
       <FlatList
         key={`${paginationKey}:${Math.round(windowWidth)}x${Math.round(pageHeight)}`}
         ref={listRef}
@@ -706,6 +826,19 @@ export function ReadingScreen({
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onViewableItemsChanged={handleViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}
+        onScrollBeginDrag={() => {
+          swipeRef.current = true;
+          visibleCandidateRef.current = null;
+          if (correctionTimerRef.current) clearTimeout(correctionTimerRef.current);
+          if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+        }}
+        onMomentumScrollBegin={() => {
+          if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+        }}
+        onScrollEndDrag={() => {
+          settleTimerRef.current = setTimeout(settleSwipe, 140);
+        }}
+        onMomentumScrollEnd={settleSwipe}
         scrollEnabled={pages.length > 1}
         initialNumToRender={3}
         maxToRenderPerBatch={3}
@@ -933,7 +1066,7 @@ export function ReadingScreen({
       />
 
       <DuaKhatmModal visible={duaVisible} onClose={closeDua} />
-    </View>
+    </Animated.View>
   );
 }
 

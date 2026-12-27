@@ -1,49 +1,62 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { fontFamily } from '../theme';
+import { StyleSheet } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { fontFamily, useThemeColor } from '../theme';
 
 interface Props {
   name: string;
-  color: string;
-  size?: number;
-  disc?: boolean;
+  width: number;
+  height: number;
+  tone?: 'gold' | 'accent';
 }
 
 /** Offline ornamental chapter name using the already bundled Amiri Quran font. */
-export function CalligraphicSurahName({ name, color, size = 52, disc = false }: Props) {
+export function CalligraphicSurahName({ name, width, height, tone = 'gold' }: Props) {
+  const gold = useThemeColor('gold');
+  const goldSoft = useThemeColor('goldSoft');
+  const accent = useThemeColor('accent');
+  const accentSoft = useThemeColor('accentSoft');
+  const inkStyle = useAnimatedStyle(() => ({ color: tone === 'accent' ? accent.value : gold.value }));
+  const markStyle = useAnimatedStyle(() => ({ backgroundColor: tone === 'accent' ? accent.value : gold.value }));
+  const frameStyle = useAnimatedStyle(() => ({
+    borderColor: tone === 'accent' ? accent.value : gold.value,
+    backgroundColor: tone === 'accent' ? accentSoft.value : goldSoft.value,
+  }));
   return (
-    <View
+    <Animated.View
       style={[
         styles.frame,
+        frameStyle,
         {
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          borderColor: color,
-          paddingHorizontal: disc ? size * 0.08 : 3,
+          width,
+          height,
+          borderRadius: Math.min(20, height / 2),
+          paddingHorizontal: 9,
         },
       ]}
       accessible
       accessibilityRole="text"
       accessibilityLabel={`سورة ${name}`}
     >
-      <Text
+      <Animated.View pointerEvents="none" style={[styles.endMark, markStyle, { left: 4 }]} />
+      <Animated.Text
         numberOfLines={2}
         adjustsFontSizeToFit
-        minimumFontScale={0.52}
+        minimumFontScale={0.85}
         allowFontScaling={false}
         style={[
           styles.name,
           {
-            color,
-            fontSize: disc ? size * 0.155 : size * 0.24,
-            lineHeight: disc ? size * 0.28 : size * 0.36,
+            fontSize: height >= 64 ? 21 : 18,
+            lineHeight: height >= 64 ? 30 : 26,
           },
+          inkStyle,
         ]}
       >
         {name}
-      </Text>
-    </View>
+      </Animated.Text>
+      <Animated.View pointerEvents="none" style={[styles.endMark, markStyle, { right: 4 }]} />
+    </Animated.View>
   );
 }
 
@@ -53,6 +66,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  endMark: {
+    position: 'absolute',
+    top: '50%',
+    width: 2,
+    height: 12,
+    marginTop: -6,
+    borderRadius: 1,
+    opacity: 0.7,
   },
   name: {
     fontFamily: fontFamily.quran,

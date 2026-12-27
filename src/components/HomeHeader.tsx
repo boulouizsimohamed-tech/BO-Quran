@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { Easing, FadeInDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeInDown, useAnimatedStyle } from 'react-native-reanimated';
 import type { LastRead, ReadingBookmark, Surah } from '../types';
 import { useSettings } from '../context/SettingsContext';
-import { fontFamily, layout, radius, spacing, useTheme } from '../theme';
+import { fontFamily, layout, radius, spacing, useThemeColor } from '../theme';
 import { formatNumber } from '../utils/format';
 import { LastReadCard } from './LastReadCard';
 import { SearchBar } from './SearchBar';
@@ -42,7 +42,8 @@ export function HomeHeader({
   resultCount,
   showLastRead,
 }: HomeHeaderProps) {
-  const { colors } = useTheme();
+  const surfaceAlt = useThemeColor('surfaceAlt');
+  const countStyle = useAnimatedStyle(() => ({ backgroundColor: surfaceAlt.value }));
   const { numeralStyle } = useSettings();
   const searching = query.trim().length > 0;
 
@@ -81,13 +82,13 @@ export function HomeHeader({
         <ThemedText preset="subtitle" style={styles.sectionTitle}>
           {searching ? 'نتائج البحث' : 'سور القرآن الكريم'}
         </ThemedText>
-        <View style={[styles.countPill, { backgroundColor: colors.surfaceAlt }]}>
+        <Animated.View style={[styles.countPill, countStyle]}>
           <ThemedText color="textMuted" style={styles.countText}>
             {searching
               ? `${formatNumber(resultCount, numeralStyle)} سورة`
               : `${formatNumber(114, numeralStyle)} سورة`}
           </ThemedText>
-        </View>
+        </Animated.View>
       </View>
     </View>
   );

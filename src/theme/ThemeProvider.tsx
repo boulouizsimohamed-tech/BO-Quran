@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
 import { darkColors, lightColors, palettes } from './colors';
 import type { Palette, ThemeMode } from '../types';
 import { getStoredTheme, setStoredTheme } from '../services/storageService';
@@ -30,14 +30,14 @@ export interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 const THEME_TRANSITION = {
-  duration: 420,
+  duration: 520,
   easing: Easing.inOut(Easing.cubic),
 };
 
-function applySystemChrome(mode: ThemeMode): void {
-  if (Platform.OS === 'web') return;
+function applySystemChrome(mode: ThemeMode): Promise<void> {
+  if (Platform.OS === 'web') return Promise.resolve();
   // Keeps the native root view in sync with our JS theme (avoid white flashes).
-  void SystemUI.setBackgroundColorAsync(palettes[mode].background).catch(() => undefined);
+  return SystemUI.setBackgroundColorAsync(palettes[mode].background).catch(() => undefined);
 }
 
 interface ThemeProviderProps {
@@ -49,25 +49,55 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
   const systemScheme = useColorScheme();
   const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<ThemeMode | null>(null);
-  const [wave, setWave] = useState<{ x: number; y: number; color: string } | null>(null);
+  const [wave, setWave] = useState<{ fx: number; fy: number; color: string; edge: string } | null>(null);
   const waveScale = useSharedValue(0);
-  const waveStyle = useAnimatedStyle(() => ({ transform: [{ scale: waveScale.value }] }));
-  const waveBusyRef = useRef(false);
+  const waveOpacity = useSharedValue(0);
+  const waveStyle = useAnimatedStyle(() => ({
+    opacity: waveOpacity.value,
+    transform: [{ scale: waveScale.value }],
+  }));
   const reduceMotionRef = useRef(false);
-  const waveTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const waveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waveStartRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modeRef = useRef<ThemeMode | null>(null);
+  const storageWriteRef = useRef<Promise<unknown>>(Promise.resolve());
+  const chromeWriteRef = useRef<Promise<void>>(Promise.resolve());
+  const chromeRequestRef = useRef(0);
   const progress = useSharedValue(0);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
 
   useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => { reduceMotionRef.current = enabled; });
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      reduceMotionRef.current = enabled;
+      if (enabled) {
+        cancelAnimation(progress);
+        progress.value = modeRef.current === 'dark' ? 1 : 0;
+        if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+        if (waveStartRef.current) clearTimeout(waveStartRef.current);
+        cancelAnimation(waveScale);
+        cancelAnimation(waveOpacity);
+        setWave(null);
+      }
+    });
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
       reduceMotionRef.current = enabled;
+      if (enabled) {
+        cancelAnimation(progress);
+        progress.value = modeRef.current === 'dark' ? 1 : 0;
+        if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+        if (waveStartRef.current) clearTimeout(waveStartRef.current);
+        cancelAnimation(waveScale);
+        cancelAnimation(waveOpacity);
+        setWave(null);
+      }
     });
     return () => {
       subscription.remove();
-      waveTimersRef.current.forEach(clearTimeout);
+      if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+      if (waveStartRef.current) clearTimeout(waveStartRef.current);
+      cancelAnimation(waveScale);
+      cancelAnimation(waveOpacity);
     };
   }, []);
 
@@ -81,7 +111,7 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
       const initial: ThemeMode = saved ?? (systemScheme === 'dark' ? 'dark' : 'light');
       modeRef.current = initial;
       progress.value = initial === 'dark' ? 1 : 0;
-      applySystemChrome(initial);
+      chromeWriteRef.current = applySystemChrome(initial);
       setMode(initial);
       onReadyRef.current?.();
     })().catch(() => {
@@ -90,6 +120,7 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
       const initial: ThemeMode = systemScheme === 'dark' ? 'dark' : 'light';
       modeRef.current = initial;
       progress.value = initial === 'dark' ? 1 : 0;
+      chromeWriteRef.current = applySystemChrome(initial);
       setMode(initial);
       onReadyRef.current?.();
     });
@@ -103,42 +134,53 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
 
   const setThemeMode = useCallback(
     (next: ThemeMode, origin?: { x: number; y: number }) => {
-      if (modeRef.current === next || waveBusyRef.current) return;
-      const commit = () => {
-        modeRef.current = next;
-        setMode(next);
-        progress.value = reduceMotionRef.current
-          ? (next === 'dark' ? 1 : 0)
-          : withTiming(next === 'dark' ? 1 : 0, THEME_TRANSITION);
-        applySystemChrome(next);
-        void setStoredTheme(next);
-      };
+      if (modeRef.current === next) return;
+      modeRef.current = next;
+      setMode(next);
+      progress.value = reduceMotionRef.current
+        ? (next === 'dark' ? 1 : 0)
+        : withTiming(next === 'dark' ? 1 : 0, THEME_TRANSITION);
+      const chromeRequest = ++chromeRequestRef.current;
+      chromeWriteRef.current = chromeWriteRef.current.then(() =>
+        chromeRequest === chromeRequestRef.current ? applySystemChrome(next) : undefined,
+      );
+      storageWriteRef.current = storageWriteRef.current.then(
+        () => setStoredTheme(next),
+        () => setStoredTheme(next),
+      );
       triggerHaptic('selection');
+      if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+      if (waveStartRef.current) clearTimeout(waveStartRef.current);
+      cancelAnimation(waveScale);
+      cancelAnimation(waveOpacity);
       if (reduceMotionRef.current) {
-        commit();
+        setWave(null);
         return;
       }
-      waveBusyRef.current = true;
+      // A low-opacity accent ring travels over the live interface; no opaque
+      // theme-coloured layer ever replaces the text or controls.
       setWave({
-        x: origin?.x ?? width / 2,
-        y: origin?.y ?? height / 2,
-        color: palettes[next].background,
+        fx: Math.max(0, Math.min(1, (origin?.x ?? width / 2) / Math.max(1, width))),
+        fy: Math.max(0, Math.min(1, (origin?.y ?? height / 2) / Math.max(1, height))),
+        color: palettes[next].accent,
+        edge: palettes[next].gold,
       });
       waveScale.value = 0;
-      waveTimersRef.current.push(setTimeout(() => {
-        waveScale.value = withTiming(1, { duration: 310, easing: Easing.out(Easing.cubic) });
-      }, 16));
-      waveTimersRef.current.push(setTimeout(() => {
-        commit();
-        waveScale.value = withTiming(0, { duration: 240, easing: Easing.inOut(Easing.cubic) });
-      }, 340));
-      waveTimersRef.current.push(setTimeout(() => {
+      waveOpacity.value = 0;
+      waveStartRef.current = setTimeout(() => {
+        waveStartRef.current = null;
+        waveScale.value = withTiming(1, { duration: 540, easing: Easing.out(Easing.cubic) });
+        waveOpacity.value = withSequence(
+          withTiming(0.11, { duration: 100, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 440, easing: Easing.inOut(Easing.quad) }),
+        );
+      }, 16);
+      waveTimerRef.current = setTimeout(() => {
         setWave(null);
-        waveBusyRef.current = false;
-        waveTimersRef.current = [];
-      }, 610));
+        waveTimerRef.current = null;
+      }, 580);
     },
-    [height, progress, waveScale, width],
+    [height, progress, waveOpacity, waveScale, width],
   );
 
   const toggleTheme = useCallback((origin?: { x: number; y: number }) => {
@@ -159,11 +201,13 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
 
   if (!value) return null;
 
+  const waveX = wave ? wave.fx * width : 0;
+  const waveY = wave ? wave.fy * height : 0;
   const diameter = wave ? 2 * Math.max(
-    Math.hypot(wave.x, wave.y),
-    Math.hypot(width - wave.x, wave.y),
-    Math.hypot(wave.x, height - wave.y),
-    Math.hypot(width - wave.x, height - wave.y),
+    Math.hypot(waveX, waveY),
+    Math.hypot(width - waveX, waveY),
+    Math.hypot(waveX, height - waveY),
+    Math.hypot(width - waveX, height - waveY),
   ) + 8 : 0;
 
   return (
@@ -176,12 +220,13 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
             style={[
               styles.wave,
               {
-                left: wave.x - diameter / 2,
-                top: wave.y - diameter / 2,
+                left: waveX - diameter / 2,
+                top: waveY - diameter / 2,
                 width: diameter,
                 height: diameter,
                 borderRadius: diameter / 2,
                 backgroundColor: wave.color,
+                borderColor: wave.edge,
               },
               waveStyle,
             ]}
@@ -194,7 +239,7 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
 
 const styles = StyleSheet.create({
   root: { flex: 1, overflow: 'hidden' },
-  wave: { position: 'absolute', zIndex: 1000, elevation: 1000 },
+  wave: { position: 'absolute', zIndex: 1000, elevation: 1000, borderWidth: 2 },
 });
 
 export function useTheme(): ThemeContextValue {

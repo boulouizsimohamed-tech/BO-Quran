@@ -150,7 +150,7 @@ export function FullPlayerModal({
   const landscape = windowWidth > windowHeight;
   const medallionSize = Math.round(
     landscape
-      ? clamp(Math.min(windowHeight * 0.46, windowWidth * 0.24), 100, 180)
+      ? clamp(Math.min(windowHeight * 0.46, windowWidth * 0.24), 120, 180)
       : clamp(Math.min(windowHeight * 0.22, windowWidth * 0.5), 112, 190),
   );
   const seekDisabled = status === 'loading' || status === 'idle' || isError;
@@ -355,9 +355,8 @@ export function FullPlayerModal({
                   </View>
                   <CalligraphicSurahName
                     name={surah.name}
-                    color={colors.gold}
-                    size={medallionSize * 0.58}
-                    disc
+                    width={Math.max(90, medallionSize * 0.64)}
+                    height={Math.max(60, medallionSize * 0.35)}
                   />
                 </Animated.View>
               </View>
@@ -804,7 +803,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    overflow: 'hidden',
+    overflow: 'visible',
   },
   watermark: {
     position: 'absolute',

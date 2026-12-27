@@ -57,6 +57,12 @@ export interface MushafPageContent extends MushafPageMeta {
   mode?: MushafPaginationMode;
   /** Dynamic pagination: tuned line height (px) that fills this page's frame. */
   lineHeight?: number;
+  /** Dynamic page identity, including the first word offset of a split ayah. */
+  dynamicStartKey?: string;
+  /** Native-measurement correction to this page's estimated height budget. */
+  heightAdjustment?: number;
+  /** Short dynamic viewport: surah title and basmala share one compact row. */
+  compactHeader?: boolean;
   /** Dynamic pagination: balanced extra inset (px) above the text block. */
   contentPadTop?: number;
   /** Dynamic pagination: balanced extra inset (px) below the text block. */
@@ -368,7 +374,24 @@ export interface BannerMetrics {
   gap: number;
 }
 
-export function getBannerMetrics(fontSize: number): BannerMetrics {
+export function getBannerMetrics(fontSize: number, compact = false): BannerMetrics {
+  if (compact) {
+    const titleSize = clamp(Math.round(fontSize * 0.55), 13, 22);
+    const metaSize = 10;
+    const titleLineHeight = Math.round(titleSize * 1.4);
+    const metaLineHeight = 15;
+    const basmalaLineHeight = Math.round(clamp(Math.round(fontSize * 0.58), 16, 24) * 1.45);
+    const padV = 3;
+    return {
+      titleSize,
+      metaSize,
+      titleLineHeight,
+      metaLineHeight,
+      padV,
+      height: Math.max(titleLineHeight, basmalaLineHeight) + padV * 2 + 3,
+      gap: 3,
+    };
+  }
   const titleSize = clamp(Math.round(fontSize * 0.72), 13, 26);
   const metaSize = clamp(Math.round(fontSize * 0.48), 10, 15);
   const titleLineHeight = Math.round(titleSize * 1.5);
@@ -387,7 +410,11 @@ export interface BismillahMetrics {
   gap: number;
 }
 
-export function getBismillahMetrics(fontSize: number): BismillahMetrics {
+export function getBismillahMetrics(fontSize: number, compact = false): BismillahMetrics {
+  if (compact) {
+    const size = clamp(Math.round(fontSize * 0.58), 16, 24);
+    return { size, lineHeight: Math.round(size * 1.45), paddingVertical: 0, height: 0, gap: 0 };
+  }
   const size = clamp(Math.round(fontSize * 0.9), 16, 34);
   // Generous line box + vertical padding + includeFontPadding on the Text
   // keep Amiri Quran's tall basmala marks (and Android font padding) fully

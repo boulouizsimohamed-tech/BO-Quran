@@ -7,6 +7,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, {
+  type AnimatedStyle,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -18,7 +19,7 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'chi
   scaleTo?: number;
   /** Optional haptic fired on press. */
   haptic?: HapticKind | false;
-  style?: StyleProp<ViewStyle>;
+  style?: StyleProp<AnimatedStyle<ViewStyle>>;
   children?: ReactNode;
 }
 

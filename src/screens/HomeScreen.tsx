@@ -66,6 +66,12 @@ function HomeTopBar({ onOpenReciters, onOpenSettings }: HomeTopBarProps) {
 
   const iconRotation = useSharedValue(0);
   const reducedMotion = useReducedMotion();
+  const topSurface = useThemeColor('surface');
+  const topBorder = useThemeColor('border');
+  const buttonSurfaceStyle = useAnimatedStyle(() => ({
+    backgroundColor: topSurface.value,
+    borderColor: topBorder.value,
+  }));
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${iconRotation.value}deg` }],
   }));
@@ -99,7 +105,7 @@ function HomeTopBar({ onOpenReciters, onOpenSettings }: HomeTopBarProps) {
           haptic="light"
           style={[
             styles.reciterPill,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            buttonSurfaceStyle,
           ]}
           accessibilityRole="button"
           accessibilityLabel={`القارئ الحالي: ${reciter.name}. اضغط لتغيير القارئ`}
@@ -120,7 +126,7 @@ function HomeTopBar({ onOpenReciters, onOpenSettings }: HomeTopBarProps) {
           scaleTo={0.86}
           style={[
             styles.iconButton,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            buttonSurfaceStyle,
           ]}
           accessibilityRole="button"
           accessibilityLabel={isDark ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي'}
@@ -140,7 +146,7 @@ function HomeTopBar({ onOpenReciters, onOpenSettings }: HomeTopBarProps) {
           haptic="light"
           style={[
             styles.iconButton,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            buttonSurfaceStyle,
           ]}
           accessibilityRole="button"
           accessibilityLabel="فتح الإعدادات"
