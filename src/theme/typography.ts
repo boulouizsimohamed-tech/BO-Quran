@@ -86,5 +86,9 @@ export const QURAN_FONT_SIZE = {
   default: 28,
 } as const;
 
-/** Generous line-height ratio so tashkeel never collides between lines. */
-export const QURAN_LINE_HEIGHT_RATIO = 2.02;
+/**
+ * Line-height ratio for Amiri Quran with `includeFontPadding: false`.
+ * Tight enough for a balanced ~14–16 line Mushaf page while vertical
+ * clearance padding protects the first/last line's tashkeel from clipping.
+ */
+export const QURAN_LINE_HEIGHT_RATIO = 1.8;

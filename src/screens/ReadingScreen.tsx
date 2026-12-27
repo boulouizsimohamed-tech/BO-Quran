@@ -128,6 +128,7 @@ export function ReadingScreen({
   const {
     fontSize,
     numeralStyle,
+    mushafTextAlign,
     setLastRead,
     bookmark,
     setBookmark,
@@ -144,7 +145,9 @@ export function ReadingScreen({
   const leftPad = Math.max(insets.left, 0) + sideMargin;
   const rightPad = Math.max(insets.right, 0) + sideMargin;
   const framePad = densePage ? 4 : 6;
-  const textPadX = densePage ? 14 : 16;
+  // Slim horizontal padding: enough for diacritics/swash tails without the
+  // frame, while keeping the printed-Mushaf density (~7–9 words per line).
+  const textPadX = densePage ? 8 : 10;
   const metaHeight = densePage ? 21 : 24;
   const pageNumberHeight = MUSHAF_PAGE_NUMBER_HEIGHT;
 
@@ -599,6 +602,7 @@ export function ReadingScreen({
         palette={palette}
         bismillahText={bismillahText}
         numeralStyle={numeralStyle}
+        textAlign={mushafTextAlign}
         fontSize={fontSize}
         isBookmarked={item.pageIndex === bookmarkedPageIndex}
         onToggleOverlay={toggleOverlay}
@@ -609,6 +613,7 @@ export function ReadingScreen({
       bookmarkedPageIndex,
       fontSize,
       geometry,
+      mushafTextAlign,
       numeralStyle,
       pageHeight,
       palette,

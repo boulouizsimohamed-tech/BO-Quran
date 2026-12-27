@@ -1,5 +1,6 @@
-import React, { useCallback, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Linking,
   ScrollView,
@@ -9,7 +10,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Constants from 'expo-constants';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
@@ -21,7 +21,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OrnamentDivider } from '../components/Ornament';
 import { PressableScale } from '../components/PressableScale';
 import { ThemedText } from '../components/ThemedText';
+import { UpdateModal } from '../components/UpdateModal';
 import { useSettings } from '../context/SettingsContext';
+import {
+  checkForUpdatesNow,
+  compareVersions,
+  getCurrentAppVersion,
+  getKnownAvailableUpdate,
+  isUpdateDismissed,
+  subscribeToUpdateChange,
+  type UpdateInfo,
+} from '../services/updateService';
 import {
   cardShadow,
   darkColors,
@@ -100,14 +110,24 @@ interface SectionHeadingProps {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   title: string;
   hint?: string;
+  /** Subtle gold dot shown when an update is known to be available. */
+  badge?: boolean;
 }
 
-function SectionHeading({ icon, title, hint }: SectionHeadingProps) {
+function SectionHeading({ icon, title, hint, badge = false }: SectionHeadingProps) {
   const { colors } = useTheme();
   return (
     <View style={styles.sectionHeading}>
       <View style={[styles.sectionIcon, { backgroundColor: colors.accentSoft }]}>
         <Ionicons name={icon} size={16} color={colors.accent} />
+        {badge ? (
+          <View
+            style={[
+              styles.sectionBadge,
+              { backgroundColor: colors.gold, borderColor: colors.background },
+            ]}
+          />
+        ) : null}
       </View>
       <View style={styles.sectionText}>
         <ThemedText style={styles.sectionTitle}>{title}</ThemedText>
@@ -174,7 +194,7 @@ function DedicationBox() {
 
 function AboutCard() {
   const { colors, isDark } = useTheme();
-  const appVersion = Constants.expoConfig?.version ?? '1.0.1';
+  const appVersion = getCurrentAppVersion();
 
   const handleOpenGithub = useCallback(() => {
     void Linking.openURL(GITHUB_URL).catch((error: unknown) => {
@@ -278,6 +298,8 @@ const NUMERAL_OPTIONS: ReadonlyArray<{
  * Settings: appearance, Quran font size and a minimalist About / Developer
  * card with the app identity, GitHub link and a dedication for the parents.
  */
+type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
+
 export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -291,6 +313,78 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
     numeralStyle,
     setNumeralStyle,
   } = useSettings();
+
+  const appVersion = getCurrentAppVersion();
+  const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus>('idle');
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updateModalVisible, setUpdateModalVisible] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Mirror the shared update state: seed from an already-known release and
+  // stay in sync if a background/manual check completes (or a dismissal
+  // happens) after this screen has mounted.
+  useEffect(() => {
+    let active = true;
+    const sync = (known: UpdateInfo | null) => {
+      if (!active) return;
+      if (!known) {
+        setAvailableUpdate((previous) => (previous ? null : previous));
+        setUpdateStatus((previous) => (previous === 'available' ? 'idle' : previous));
+        return;
+      }
+      void isUpdateDismissed(known.version).then((dismissed) => {
+        if (!active) return;
+        if (dismissed) {
+          setAvailableUpdate((previous) =>
+            previous && compareVersions(previous.version, known.version) <= 0 ? null : previous,
+          );
+          return;
+        }
+        setAvailableUpdate(known);
+        setUpdateStatus((previous) => (previous === 'checking' ? previous : 'available'));
+      });
+    };
+    sync(getKnownAvailableUpdate());
+    const unsubscribe = subscribeToUpdateChange(sync);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCheckUpdates = useCallback(async () => {
+    if (updateStatus === 'checking') return;
+    setUpdateStatus('checking');
+    try {
+      const latest = await checkForUpdatesNow();
+      if (!mountedRef.current) return;
+      if (compareVersions(latest.version, getCurrentAppVersion()) > 0) {
+        setAvailableUpdate(latest);
+        setUpdateStatus('available');
+        setUpdateModalVisible(true);
+      } else {
+        setAvailableUpdate(null);
+        setUpdateStatus('up-to-date');
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setUpdateStatus('error');
+    }
+  }, [updateStatus]);
+
+  const handleOpenAvailableUpdate = useCallback(() => {
+    if (!availableUpdate) return;
+    setUpdateModalVisible(true);
+  }, [availableUpdate]);
+
+  const showUpdateBadge = availableUpdate != null;
 
   const rootStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -536,6 +630,111 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
           </View>
         </AnimatedSurface>
 
+        {/* ----------------------------- Updates ----------------------------- */}
+        <SectionHeading
+          icon="cloud-download-outline"
+          title="التحديثات"
+          hint="التحقق من أحدث إصدار على GitHub"
+          badge={showUpdateBadge}
+        />
+        <AnimatedSurface delay={145} style={styles.sectionCard}>
+          <View style={styles.updateTopRow}>
+            <View style={styles.updateCurrent}>
+              <ThemedText color="textMuted" style={styles.updateCurrentLabel}>
+                الإصدار الحالي
+              </ThemedText>
+              <View style={[styles.updateVersionPill, { backgroundColor: colors.goldSoft }]}>
+                <ThemedText color="gold" style={styles.updateVersionValue}>
+                  v{appVersion}
+                </ThemedText>
+              </View>
+            </View>
+            {showUpdateBadge ? (
+              <View
+                style={[
+                  styles.updateKnownPill,
+                  { backgroundColor: colors.goldSoft, borderColor: colors.gold },
+                ]}
+              >
+                <View style={[styles.updateDot, { backgroundColor: colors.gold }]} />
+                <ThemedText color="gold" style={styles.updateKnownText}>
+                  تحديث متوفر
+                </ThemedText>
+              </View>
+            ) : null}
+          </View>
+
+          <PressableScale
+            onPress={() => {
+              void handleCheckUpdates();
+            }}
+            disabled={updateStatus === 'checking'}
+            scaleTo={0.97}
+            haptic="light"
+            style={[
+              styles.updateButton,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: colors.accent,
+                opacity: updateStatus === 'checking' ? 0.8 : 1,
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="التحقق من التحديثات"
+            accessibilityState={{ disabled: updateStatus === 'checking' }}
+          >
+            {updateStatus === 'checking' ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <Ionicons name="refresh-outline" size={17} color={colors.accent} />
+            )}
+            <ThemedText color="accent" style={styles.updateButtonText}>
+              {updateStatus === 'checking'
+                ? 'جاري التحقق من التحديثات...'
+                : 'التحقق من التحديثات'}
+            </ThemedText>
+          </PressableScale>
+
+          {updateStatus === 'up-to-date' ? (
+            <View style={styles.updateStatusRow}>
+              <Ionicons name="checkmark-circle" size={16} color={colors.accent} />
+              <ThemedText color="textSecondary" style={styles.updateStatusText}>
+                أنت تستخدم أحدث إصدار
+              </ThemedText>
+            </View>
+          ) : null}
+
+          {availableUpdate && updateStatus !== 'checking' ? (
+            <PressableScale
+              onPress={handleOpenAvailableUpdate}
+              scaleTo={0.98}
+              haptic="selection"
+              style={[
+                styles.updateStatusRow,
+                styles.updateAvailableRow,
+                { backgroundColor: colors.goldSoft, borderColor: colors.gold },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`يتوفر إصدار جديد v${availableUpdate.version}`}
+            >
+              <View style={[styles.updateDot, { backgroundColor: colors.gold }]} />
+              <ThemedText color="gold" style={styles.updateStatusText}>
+                يتوفر إصدار جديد v{availableUpdate.version}
+              </ThemedText>
+              <Ionicons name="chevron-back" size={15} color={colors.gold} />
+            </PressableScale>
+          ) : null}
+
+          {updateStatus === 'error' ? (
+            <View style={styles.updateStatusRow}>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.error} />
+              <ThemedText color="error" style={styles.updateStatusText}>
+                تعذّر التحقق من التحديثات. تأكد من اتصالك بالإنترنت وحاول مجدداً.
+              </ThemedText>
+            </View>
+          ) : null}
+        </AnimatedSurface>
+
         {/* ------------------------------- About ----------------------------- */}
         <SectionHeading
           icon="book-outline"
@@ -545,6 +744,13 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         <AboutCard />
         </View>
       </ScrollView>
+
+      <UpdateModal
+        visible={updateModalVisible && availableUpdate != null}
+        update={availableUpdate}
+        currentVersion={appVersion}
+        onClose={() => setUpdateModalVisible(false)}
+      />
     </Animated.View>
   );
 }
@@ -626,6 +832,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+  },
+  sectionBadge: {
+    position: 'absolute',
+    top: -1,
+    right: -1,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderWidth: 1.5,
   },
   sectionText: {
     flex: 1,
@@ -713,6 +928,104 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 18,
     marginTop: 1,
+  },
+
+  /* Updates */
+  updateTopRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  updateCurrent: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flexShrink: 1,
+  },
+  updateCurrentLabel: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 12.5,
+    lineHeight: 20,
+    writingDirection: 'rtl',
+  },
+  updateVersionPill: {
+    height: 28,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  updateVersionValue: {
+    fontFamily: fontFamily.bold,
+    fontSize: 12.5,
+    lineHeight: 20,
+    letterSpacing: 0.3,
+    writingDirection: 'ltr',
+  },
+  updateKnownPill: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 5,
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  updateKnownText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 10.5,
+    lineHeight: 16,
+    writingDirection: 'rtl',
+  },
+  updateDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  updateButton: {
+    minHeight: 46,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  updateButtonText: {
+    flexShrink: 1,
+    fontFamily: fontFamily.bold,
+    fontSize: 13.5,
+    lineHeight: 22,
+    textAlign: 'center',
+    writingDirection: 'rtl',
+  },
+  updateStatusRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: spacing.sm,
+    paddingHorizontal: 4,
+  },
+  updateAvailableRow: {
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    marginTop: spacing.sm,
+    paddingVertical: 6,
+  },
+  updateStatusText: {
+    flexShrink: 1,
+    fontFamily: fontFamily.medium,
+    fontSize: 12,
+    lineHeight: 19,
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
 
   /* Font size */

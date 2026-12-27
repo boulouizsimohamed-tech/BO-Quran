@@ -2,7 +2,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { QURAN_FONT_SIZE, fontFamily } from '../theme';
-import type { NumeralStyle } from '../types';
+import type { MushafTextAlign, NumeralStyle } from '../types';
 import { clamp, formatNumber, formatVerseCount } from '../utils/format';
 import {
   buildSegmentTokens,
@@ -11,6 +11,7 @@ import {
   getBannerMetrics,
   getBismillahMetrics,
   getSegmentGap,
+  getTextClearance,
   getTextMetrics,
   type MushafPageContent,
   type MushafSegment,
@@ -42,7 +43,7 @@ export interface MushafPageGeometry {
   metaHeight: number;
   /** Height of the slim centered page number at the bottom of the frame. */
   pageNumberHeight: number;
-  /** Generous horizontal padding applied to the page text inside the frame. */
+  /** Slim horizontal padding applied to the page text inside the frame. */
   textPadX: number;
 }
 
@@ -107,6 +108,8 @@ export interface MushafPageItemProps {
   palette: MushafPalette;
   bismillahText: string;
   numeralStyle: NumeralStyle;
+  /** Horizontal alignment of the Mushaf text (user-selectable). */
+  textAlign?: MushafTextAlign;
   /** Global reader font-size setting (default = fitted; > default zooms & scrolls). */
   fontSize: number;
   isBookmarked: boolean;
@@ -120,8 +123,8 @@ export interface MushafPageItemProps {
  *  - slim inline top line with the surah name + juz/hizb
  *  - inline surah banner (name, order number, ayah count) + basmala whenever
  *    a surah starts, including mid-page
- *  - continuous justified Uthmani text with golden verse markers, auto-fitted
- *    to fill ~92–96% of the inner frame without leaving a bottom gap
+ *  - continuous Uthmani text with golden verse markers, auto-fitted to fill
+ *    ~96–99% of the inner frame without leaving a bottom gap
  *  - centered page number tucked at the very bottom inside the frame
  *  - standard 604-page Madani pages are auto-fitted; dynamic reflow pages use
  *    their precomputed font size and tuned line height
@@ -135,6 +138,7 @@ export const MushafPageItem = memo(function MushafPageItem({
   palette,
   bismillahText,
   numeralStyle,
+  textAlign = 'justify',
   fontSize,
   isBookmarked,
   onToggleOverlay,
@@ -145,7 +149,12 @@ export const MushafPageItem = memo(function MushafPageItem({
 
   const fit = useMemo(() => {
     if (!page || page.mode === 'dynamic') {
-      return { fontSize, lineHeight: fontSize * 2.02, estimatedHeight: 0, lineCount: 0 };
+      return {
+        fontSize,
+        lineHeight: getTextMetrics(fontSize).lineHeight,
+        estimatedHeight: 0,
+        lineCount: 0,
+      };
     }
     return fitMushafPage(page, contentWidth, contentHeight);
   }, [contentHeight, contentWidth, fontSize, page]);
@@ -195,6 +204,7 @@ export const MushafPageItem = memo(function MushafPageItem({
     }
     return getTextMetrics(displayedFont);
   }, [displayedFont, dynamicLineScale, dynamicMode, page?.lineHeight]);
+  const textClearance = getTextClearance(displayedFont);
 
   const applyMeasuredHeight = useCallback(
     (height: number) => {
@@ -204,21 +214,21 @@ export const MushafPageItem = memo(function MushafPageItem({
 
       // Dynamic pages are paginated for a specific font size. Gently fine-tune
       // only the line height inside a tight natural cap to close any remaining
-      // 2–8% gap, and always shrink back if the last line would clip.
+      // sliver, and always shrink back if the last line would clip.
       if (dynamicMode) {
-        if (attemptsRef.current >= 4) return;
+        if (attemptsRef.current >= 5) return;
         const current = dynamicScaleRef.current;
-        const maxScale = 1.07;
+        const maxScale = 1.05;
         const minScale = 0.9;
         let next = current;
-        if (height > contentHeight - 2) {
+        if (height > contentHeight - 1) {
           const ratio = Math.sqrt(
-            Math.max(0.5, (contentHeight - 3) / Math.max(1, height)),
+            Math.max(0.5, (contentHeight - 2) / Math.max(1, height)),
           );
           next = clamp(current * Math.min(0.985, ratio), minScale, 1);
-        } else if (height < contentHeight * 0.935 && current < maxScale) {
-          const ratio = (contentHeight * 0.96) / height;
-          next = clamp(current * Math.min(1.05, ratio), minScale, maxScale);
+        } else if (height < contentHeight * 0.965 && current < maxScale) {
+          const ratio = (contentHeight * 0.985) / height;
+          next = clamp(current * Math.min(1.04, ratio), minScale, maxScale);
         } else {
           attemptsRef.current = 99;
           return;
@@ -281,9 +291,10 @@ export const MushafPageItem = memo(function MushafPageItem({
       const children: React.ReactNode[] = [];
       tokens.forEach((token, tokenIndex) => {
         if (tokenIndex > 0) {
-          // Dynamic pages measure the last word glued to its ayah marker as a
-          // single unbreakable chunk, so keep that pair on one line.
-          children.push(dynamicMode && token.kind === 'marker' ? '\u00A0' : ' ');
+          // Glue the ayah marker to its preceding word with a non-breaking
+          // space so it never orphans on its own line; words after a marker
+          // keep a single regular space.
+          children.push(token.kind === 'marker' ? '\u00A0' : ' ');
         }
         if (token.kind === 'marker') {
           children.push(
@@ -396,13 +407,14 @@ export const MushafPageItem = memo(function MushafPageItem({
 
           <Text
             allowFontScaling={false}
-            textBreakStrategy="balanced"
+            textBreakStrategy="simple"
             style={[
               styles.pageText,
               {
                 color: palette.text,
                 fontSize: displayedFont,
                 lineHeight,
+                textAlign,
               },
             ]}
           >
@@ -421,6 +433,7 @@ export const MushafPageItem = memo(function MushafPageItem({
       numeralStyle,
       palette,
       segmentGap,
+      textAlign,
     ],
   );
 
@@ -535,14 +548,11 @@ export const MushafPageItem = memo(function MushafPageItem({
               >
                 <View
                   onLayout={handleTextLayout}
-                  style={
-                    dynamicMode
-                      ? {
-                          paddingTop: page.contentPadTop ?? 0,
-                          paddingBottom: page.contentPadBottom ?? 0,
-                        }
-                      : undefined
-                  }
+                  style={{
+                    paddingTop: textClearance.top + (dynamicMode ? page.contentPadTop ?? 0 : 0),
+                    paddingBottom:
+                      textClearance.bottom + (dynamicMode ? page.contentPadBottom ?? 0 : 0),
+                  }}
                 >
                   {page.segments.map((segment, segmentIndex) =>
                     renderSegment(segment, segmentIndex, page.segments.length),
@@ -656,9 +666,12 @@ const styles = StyleSheet.create({
     textAlign: 'justify',
     writingDirection: 'rtl',
     includeFontPadding: false,
+    letterSpacing: 0,
   },
   marker: {
     fontFamily: fontFamily.quran,
+    includeFontPadding: false,
+    letterSpacing: 0,
   },
   banner: {
     width: '100%',

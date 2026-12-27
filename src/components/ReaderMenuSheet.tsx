@@ -32,7 +32,7 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import type { NumeralStyle, Surah, ThemeMode } from '../types';
+import type { MushafTextAlign, NumeralStyle, Surah, ThemeMode } from '../types';
 import { REPEAT_MODE_OPTIONS } from '../utils/audioUi';
 import {
   formatNumber,
@@ -115,6 +115,15 @@ const NUMERAL_OPTIONS: ReadonlyArray<{
 }> = [
   { style: 'eastern', label: 'هندية', sample: '١٢٣' },
   { style: 'western', label: 'غربية', sample: '123' },
+];
+
+const TEXT_ALIGN_OPTIONS: ReadonlyArray<{
+  align: MushafTextAlign;
+  label: string;
+}> = [
+  { align: 'justify', label: 'مضبوط' },
+  { align: 'center', label: 'متوسّط' },
+  { align: 'right', label: 'يمين' },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -237,6 +246,8 @@ export function ReaderMenuSheet({
     resetFontSize,
     numeralStyle,
     setNumeralStyle,
+    mushafTextAlign,
+    setMushafTextAlign,
     bookmark,
     reciter,
   } = useSettings();
@@ -1182,6 +1193,46 @@ export function ReaderMenuSheet({
               })}
             </View>
 
+            <GroupLabel title="محاذاة النص" />
+            <View style={styles.alignRow}>
+              {TEXT_ALIGN_OPTIONS.map((option) => {
+                const selected = mushafTextAlign === option.align;
+                return (
+                  <PressableScale
+                    key={option.align}
+                    onPress={() => setMushafTextAlign(option.align)}
+                    scaleTo={0.96}
+                    haptic="selection"
+                    style={[
+                      styles.alignOption,
+                      {
+                        backgroundColor: selected ? colors.accentSoft : colors.surfaceAlt,
+                        borderColor: selected ? colors.accent : 'transparent',
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`محاذاة النص ${option.label}`}
+                  >
+                    <ThemedText
+                      color={selected ? 'accent' : 'textSecondary'}
+                      style={styles.alignOptionText}
+                    >
+                      {option.label}
+                    </ThemedText>
+                    <Ionicons
+                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={15}
+                      color={selected ? colors.accent : colors.borderStrong}
+                    />
+                  </PressableScale>
+                );
+              })}
+            </View>
+            <ThemedText color="textMuted" style={styles.settingsHint}>
+              «مضبوط» يساوي بين طرفي السطر، و«يمين» يترك السطور بطبيعتها.
+            </ThemedText>
+
             <GroupLabel title="حجم الخط" />
             <View
               style={[
@@ -1634,6 +1685,28 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.semibold,
     fontSize: 13,
     lineHeight: 20,
+    writingDirection: 'rtl',
+  },
+  alignRow: {
+    flexDirection: 'row-reverse',
+    gap: 8,
+  },
+  alignOption: {
+    flex: 1,
+    minHeight: 42,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+  },
+  alignOptionText: {
+    fontFamily: fontFamily.semibold,
+    fontSize: 12.5,
+    lineHeight: 20,
+    textAlign: 'center',
     writingDirection: 'rtl',
   },
   themeRow: {

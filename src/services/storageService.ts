@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   LastRead,
+  MushafTextAlign,
   NumeralStyle,
   ReadingBookmark,
   Reciter,
@@ -15,6 +16,7 @@ export const STORAGE_KEYS = {
   theme: `${PREFIX}theme`,
   fontSize: `${PREFIX}font-size`,
   numeralStyle: `${PREFIX}numeral-style`,
+  mushafTextAlign: `${PREFIX}mushaf-text-align`,
   lastRead: `${PREFIX}last-read`,
   bookmark: `${PREFIX}bookmark`,
   selectedReciter: `${PREFIX}selected-reciter`,
@@ -39,6 +41,10 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 
 export function isNumeralStyle(value: unknown): value is NumeralStyle {
   return value === 'eastern' || value === 'western';
+}
+
+export function isMushafTextAlign(value: unknown): value is MushafTextAlign {
+  return value === 'justify' || value === 'center' || value === 'right';
 }
 
 export function isValidFontSize(value: unknown): value is number {
@@ -157,6 +163,14 @@ export function getStoredNumeralStyle(): Promise<NumeralStyle | null> {
 
 export function setStoredNumeralStyle(style: NumeralStyle): Promise<boolean> {
   return writeJson(STORAGE_KEYS.numeralStyle, style);
+}
+
+export function getStoredMushafTextAlign(): Promise<MushafTextAlign | null> {
+  return readJson(STORAGE_KEYS.mushafTextAlign, isMushafTextAlign);
+}
+
+export function setStoredMushafTextAlign(align: MushafTextAlign): Promise<boolean> {
+  return writeJson(STORAGE_KEYS.mushafTextAlign, align);
 }
 
 export function getStoredLastRead(): Promise<LastRead | null> {

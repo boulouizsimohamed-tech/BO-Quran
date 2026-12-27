@@ -15,10 +15,16 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
+import { UpdateModal } from './src/components/UpdateModal';
 import { AudioProvider } from './src/context/AudioContext';
 import { QuranProvider } from './src/context/QuranContext';
 import { SettingsProvider } from './src/context/SettingsContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
+import {
+  checkForUpdateOnStartup,
+  getCurrentAppVersion,
+  type UpdateInfo,
+} from './src/services/updateService';
 import { ThemeProvider, useTheme } from './src/theme';
 import { hideSplashSafely, preventSplashAutoHideSafely } from './src/utils/splash';
 
@@ -29,6 +35,8 @@ preventSplashAutoHideSafely();
 const FONT_LOAD_TIMEOUT_MS = 5000;
 /** Last-resort guard so a stuck provider can never keep the splash forever. */
 const SPLASH_READY_TIMEOUT_MS = 4000;
+/** Short delay after startup so the silent release check never competes with boot. */
+const SILENT_UPDATE_CHECK_DELAY_MS = 1600;
 
 const FONT_MAP = {
   AmiriQuran_400Regular,
@@ -50,6 +58,7 @@ interface AppShellProps {
  */
 function AppShell({ ready }: AppShellProps) {
   const { colors, isDark } = useTheme();
+  const [startupUpdate, setStartupUpdate] = useState<UpdateInfo | null>(null);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -66,10 +75,37 @@ function AppShell({ ready }: AppShellProps) {
     };
   }, [ready]);
 
+  // Silent, 24h-throttled release check. Never blocks or complains offline.
+  useEffect(() => {
+    if (!ready) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void checkForUpdateOnStartup()
+        .then((update) => {
+          if (!cancelled && update) setStartupUpdate(update);
+        })
+        .catch(() => {
+          // Silent by design: background checks never surface network errors.
+        });
+    }, SILENT_UPDATE_CHECK_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [ready]);
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <AppNavigator />
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      <UpdateModal
+        visible={startupUpdate != null}
+        update={startupUpdate}
+        currentVersion={getCurrentAppVersion()}
+        dismissOnLater
+        onClose={() => setStartupUpdate(null)}
+      />
     </View>
   );
 }

@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import type {
   LastRead,
+  MushafTextAlign,
   NumeralStyle,
   ReadingBookmark,
   ReadingBookmarkInput,
@@ -27,6 +28,7 @@ import {
   getStoredBookmark,
   getStoredFontSize,
   getStoredLastRead,
+  getStoredMushafTextAlign,
   getStoredNumeralStyle,
   getStoredRecitersCache,
   getStoredSelectedReciter,
@@ -34,6 +36,7 @@ import {
   setStoredBookmark,
   setStoredFontSize,
   setStoredLastRead,
+  setStoredMushafTextAlign,
   setStoredNumeralStyle,
   setStoredRecitersCache,
   setStoredSelectedReciter,
@@ -62,6 +65,10 @@ export interface SettingsContextValue {
   /* Numeral style */
   numeralStyle: NumeralStyle;
   setNumeralStyle: (style: NumeralStyle) => void;
+
+  /* Mushaf text alignment */
+  mushafTextAlign: MushafTextAlign;
+  setMushafTextAlign: (align: MushafTextAlign) => void;
 
   /* Last read position */
   lastRead: LastRead | null;
@@ -98,6 +105,9 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const [numeralStyle, setNumeralStyleState] = useState<NumeralStyle>('eastern');
   const numeralStyleRef = useRef<NumeralStyle>('eastern');
 
+  const [mushafTextAlign, setMushafTextAlignState] = useState<MushafTextAlign>('justify');
+  const mushafTextAlignRef = useRef<MushafTextAlign>('justify');
+
   const [lastRead, setLastReadState] = useState<LastRead | null>(null);
   const lastReadRef = useRef<LastRead | null>(null);
 
@@ -122,15 +132,23 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     let cancelled = false;
 
     (async () => {
-      const [storedFont, storedNumeralStyle, storedLastRead, storedBookmark, storedReciter, cached] =
-        await Promise.all([
-          getStoredFontSize(),
-          getStoredNumeralStyle(),
-          getStoredLastRead(),
-          getStoredBookmark(),
-          getStoredSelectedReciter(),
-          getStoredRecitersCache(),
-        ]);
+      const [
+        storedFont,
+        storedNumeralStyle,
+        storedTextAlign,
+        storedLastRead,
+        storedBookmark,
+        storedReciter,
+        cached,
+      ] = await Promise.all([
+        getStoredFontSize(),
+        getStoredNumeralStyle(),
+        getStoredMushafTextAlign(),
+        getStoredLastRead(),
+        getStoredBookmark(),
+        getStoredSelectedReciter(),
+        getStoredRecitersCache(),
+      ]);
       if (cancelled) return;
 
       if (storedFont !== null) {
@@ -141,6 +159,11 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       if (storedNumeralStyle !== null) {
         numeralStyleRef.current = storedNumeralStyle;
         setNumeralStyleState(storedNumeralStyle);
+      }
+
+      if (storedTextAlign !== null) {
+        mushafTextAlignRef.current = storedTextAlign;
+        setMushafTextAlignState(storedTextAlign);
       }
 
       if (storedLastRead) {
@@ -260,6 +283,14 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     triggerHaptic('selection');
   }, []);
 
+  const setMushafTextAlign = useCallback((align: MushafTextAlign) => {
+    if (mushafTextAlignRef.current === align) return;
+    mushafTextAlignRef.current = align;
+    setMushafTextAlignState(align);
+    void setStoredMushafTextAlign(align);
+    triggerHaptic('selection');
+  }, []);
+
   const setLastRead = useCallback((entry: LastReadInput) => {
     const surahNumber = clamp(Math.round(entry.surahNumber), 1, 114);
     const ayahNumber = Math.max(1, Math.round(entry.ayahNumber));
@@ -334,6 +365,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       resetFontSize,
       numeralStyle,
       setNumeralStyle,
+      mushafTextAlign,
+      setMushafTextAlign,
       lastRead,
       setLastRead,
       bookmark,
@@ -354,6 +387,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       resetFontSize,
       numeralStyle,
       setNumeralStyle,
+      mushafTextAlign,
+      setMushafTextAlign,
       lastRead,
       setLastRead,
       bookmark,

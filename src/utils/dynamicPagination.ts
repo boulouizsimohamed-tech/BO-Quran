@@ -11,6 +11,8 @@ import {
   getPageIndexForVerse,
   getPageMeta,
   getSegmentGap,
+  getTextClearance,
+  normalizeAyahText,
   type MushafAyahSlice,
   type MushafPageContent,
   type MushafSegment,
@@ -51,12 +53,12 @@ interface MutableSegment {
 const flatCache = new WeakMap<QuranData, FlatAyah[]>();
 const pageCache = new WeakMap<QuranData, Map<string, MushafPageContent[]>>();
 
-/** Soft target: dynamic pages aim to fill ~96.5% of the inner frame height. */
-const TARGET_FILL_RATIO = 0.965;
-/** Tight cap on per-page line-height tuning so spacing always looks natural. */
-const MAX_LINE_HEIGHT_GROWTH = 0.1;
-/** Cap on balanced top/bottom insets used only if line tuning cannot absorb slack. */
-const MAX_BALANCED_INSET_RATIO = 0.08;
+/** Soft target: dynamic pages fill ~99% of the frame after vertical clearance. */
+const TARGET_FILL_RATIO = 0.992;
+/** Tight cap on per-page line-height tuning so spacing stays book-like. */
+const MAX_LINE_HEIGHT_GROWTH = 0.08;
+/** Tiny residual balanced inset, only when line tuning hits its cap. */
+const MAX_BALANCED_INSET_RATIO = 0.015;
 const MAX_CACHED_PAGINATIONS = 24;
 
 /* -------------------------------------------------------------------------- */
@@ -71,7 +73,8 @@ function flattenQuran(data: QuranData): FlatAyah[] {
   for (const surah of data.surahs) {
     for (let index = 0; index < surah.ayahs.length; index += 1) {
       const ayah = surah.ayahs[index];
-      const words = ayah.text.trim().split(/\s+/).filter(Boolean);
+      const text = normalizeAyahText(ayah.text);
+      const words = text.split(' ').filter(Boolean);
       if (words.length === 0) continue;
       const ayahNumber = ayah.numberInSurah > 0 ? ayah.numberInSurah : index + 1;
       const wordWidthsEm = words.map((word) => estimateWordWidthEm(word));
@@ -81,7 +84,7 @@ function flattenQuran(data: QuranData): FlatAyah[] {
       flat.push({
         surah,
         ayahNumber,
-        text: ayah.text,
+        text,
         words,
         wordWidthsEm,
         lastChunkWidthEm,
@@ -110,7 +113,12 @@ function computeDynamicPages(
   const bismillahMetrics = getBismillahMetrics(fontSize);
   const segmentGap = getSegmentGap(fontSize);
   const usableWidthEm = Math.max(3, (width * CONTAINER_SAFETY) / fontSize);
-  const heightBudget = height;
+  // Reserve asymmetric top/bottom clearance for tashkeel on the first/last line.
+  const clearance = getTextClearance(fontSize);
+  const heightBudget = Math.max(
+    baseLineHeight,
+    height - clearance.top - clearance.bottom,
+  );
 
   const pages: MushafPageContent[] = [];
   let flatIndex = 0;
@@ -279,8 +287,9 @@ function computeDynamicPages(
     const mushafIndex = getPageIndexForVerse(firstSurah.number, firstAyah);
     const meta = getPageMeta(mushafIndex);
 
-    // Gently tune this page's line height (and, if needed, balanced top/bottom
-    // insets) so the text sits flush from top to bottom without ever clipping.
+    // Distribute the tiny remaining vertical slack evenly across this page's
+    // line height (tightly capped so spacing never looks airy). Only a tiny
+    // residual inset remains when a whole surah header blocked the last line.
     const targetHeight = heightBudget * TARGET_FILL_RATIO;
     const desiredExtra = Math.max(0, targetHeight - usedHeight);
     const maxLineGrowth = baseLineHeight * MAX_LINE_HEIGHT_GROWTH;

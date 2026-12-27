@@ -192,7 +192,7 @@ export function buildMushafPage(data: QuranData, pageIndex: number): MushafPageC
     const ayahs: MushafAyahSlice[] = [];
     for (let ayahNumber = fromAyah; ayahNumber <= toAyah; ayahNumber += 1) {
       const ayah = surah.ayahs[ayahNumber - 1];
-      if (ayah) ayahs.push({ ayahNumber, text: ayah.text });
+      if (ayah) ayahs.push({ ayahNumber, text: normalizeAyahText(ayah.text) });
     }
     if (ayahs.length === 0) continue;
     const startsSurah = fromAyah === 1;
@@ -232,14 +232,26 @@ export interface MushafToken {
   ornate: boolean;
 }
 
-/** Minimal space between tokens, in em (with a safety margin). */
-export const SPACE_WIDTH_EM = 0.28;
-/** Extra width safety so conservative estimates never overflow vertically. */
-const WIDTH_SAFETY = 1.08;
-/** Horizontal safety on the measured container width. */
-export const CONTAINER_SAFETY = 0.95;
+/** Minimal space between tokens, in em (measured from Amiri Quran's space glyph). */
+export const SPACE_WIDTH_EM = 0.29;
+/** Tiny width safety so calibrated shapes never overflow vertically. */
+const WIDTH_SAFETY = 1.02;
+/** Horizontal safety on the measured container width (after padding). */
+export const CONTAINER_SAFETY = 0.985;
+/**
+ * Vertical breathing room above/below the text block for tall tashkeel.
+ * With `includeFontPadding: false` and a tight lineHeight, Amiri Quran's
+ * first line can draw ~0.31em above its line box (standalone waqf marks) and
+ * its last line ~0.66em below (kasratan / small low marks under the baseline).
+ * Asymmetric padding keeps every mark inside the frame without wasting a
+ * full line or adding unnecessary space at the top of the page.
+ */
+export const TEXT_TOP_CLEARANCE_EM = 0.4;
+export const TEXT_BOTTOM_CLEARANCE_EM = 0.72;
 
-const DIACRITIC_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\uFEFF]/;
+/** Zero-width combining tashkeel/Quranic marks and invisible controls. */
+const DIACRITIC_RE =
+  /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08D3-\u08FF\u200B-\u200F\u202A-\u202E\uFEFF]/;
 
 const NARROW_LETTERS = new Set([
   'ا', 'أ', 'إ', 'آ', 'ٱ', 'د', 'ذ', 'ر', 'ز', 'و', 'ؤ', 'ى', 'ء',
@@ -249,17 +261,35 @@ const MEDIUM_LETTERS = new Set([
 ]);
 const WIDE_LETTERS = new Set(['س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ']);
 
+/**
+ * Collapses repeated whitespace and trims an ayah so Android never stretches
+ * doubled spaces inside a justified line.
+ */
+export function normalizeAyahText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Extra top/bottom padding (px) that keeps tashkeel clear of the frame. */
+export function getTextClearance(fontSize: number): { top: number; bottom: number } {
+  const safeFont = Math.max(1, fontSize);
+  return {
+    top: Math.max(1.5, safeFont * TEXT_TOP_CLEARANCE_EM),
+    bottom: Math.max(1.5, safeFont * TEXT_BOTTOM_CLEARANCE_EM),
+  };
+}
+
 function charWidthEm(char: string): number {
   if (DIACRITIC_RE.test(char)) return 0;
   if (char === ' ') return SPACE_WIDTH_EM;
   if (char === '،' || char === '؛' || char === '؟' || char === '.' || char === ':' || char === '!') {
-    return 0.26;
+    return 0.24;
   }
-  if (char === 'ـ' || char === '\u200c') return 0.2;
-  if (NARROW_LETTERS.has(char)) return 0.32;
-  if (MEDIUM_LETTERS.has(char)) return 0.42;
-  if (WIDE_LETTERS.has(char)) return 0.52;
-  return 0.44;
+  // Tatweel connects letters but adds only a small visual advance.
+  if (char === 'ـ') return 0.18;
+  if (NARROW_LETTERS.has(char)) return 0.29;
+  if (MEDIUM_LETTERS.has(char)) return 0.38;
+  if (WIDE_LETTERS.has(char)) return 0.47;
+  return 0.4;
 }
 
 export function estimateWordWidthEm(word: string): number {
@@ -269,9 +299,10 @@ export function estimateWordWidthEm(word: string): number {
 }
 
 export function estimateMarkerWidthEm(ayahNumber: number): number {
-  const digits = String(ayahNumber).length;
-  // Ornate brackets plus digits in the Amiri Quran face, deliberately generous.
-  return (1.5 + digits * 0.5) * WIDTH_SAFETY;
+  const digits = String(Math.max(1, ayahNumber)).length;
+  // Measured in Amiri Quran at the rendered 84% marker size: ornate brackets
+  // plus Arabic-Indic/Western digits (each extra digit adds ~0.5em).
+  return (1.73 + (digits - 1) * 0.5) * WIDTH_SAFETY;
 }
 
 function tokenWidthEm(token: MushafToken): number {
@@ -285,7 +316,7 @@ export function buildSegmentTokens(segment: MushafSegment): MushafToken[] {
   const surahNumber = segment.surah.number;
   for (const ayah of segment.ayahs) {
     const ornate = surahNumber === 1 && ayah.ayahNumber === 1;
-    const words = ayah.text.trim().split(/\s+/).filter(Boolean);
+    const words = normalizeAyahText(ayah.text).split(' ').filter(Boolean);
     for (const word of words) {
       tokens.push({ text: word, kind: 'word', ayahNumber: ayah.ayahNumber, ornate });
     }
@@ -353,20 +384,32 @@ function estimateLineCount(tokens: MushafToken[], fontSize: number, width: numbe
   if (tokens.length === 0) return 0;
   const safeFont = Math.max(1, fontSize);
   const usableWidthEm = Math.max(3, (Math.max(1, width) * CONTAINER_SAFETY) / safeFont);
-  let lines = 1;
-  let lineWidth = 0;
+
+  // An ayah marker is glued to its preceding word with a non-breaking space,
+  // so merge it into that word's chunk before measuring line breaks.
+  const chunks: number[] = [];
   for (const token of tokens) {
     const tokenWidth = tokenWidthEm(token);
+    if (token.kind === 'marker' && chunks.length > 0) {
+      chunks[chunks.length - 1] += SPACE_WIDTH_EM + tokenWidth;
+    } else {
+      chunks.push(tokenWidth);
+    }
+  }
+
+  let lines = 1;
+  let lineWidth = 0;
+  for (const chunkWidth of chunks) {
     if (lineWidth === 0) {
-      lineWidth = tokenWidth;
+      lineWidth = chunkWidth;
       continue;
     }
-    const candidate = lineWidth + SPACE_WIDTH_EM + tokenWidth;
+    const candidate = lineWidth + SPACE_WIDTH_EM + chunkWidth;
     if (candidate <= usableWidthEm) {
       lineWidth = candidate;
     } else {
       lines += 1;
-      lineWidth = tokenWidth;
+      lineWidth = chunkWidth;
     }
   }
   return lines;
@@ -393,7 +436,8 @@ function estimatePageHeight(
   const banner = getBannerMetrics(fontSize);
   const bismillah = getBismillahMetrics(fontSize);
   const segmentGap = getSegmentGap(fontSize);
-  let height = 0;
+  const clearance = getTextClearance(fontSize);
+  let height = clearance.top + clearance.bottom;
   let lines = 0;
   prepared.forEach((item, index) => {
     if (item.segment.showsBanner) height += banner.height + banner.gap;
