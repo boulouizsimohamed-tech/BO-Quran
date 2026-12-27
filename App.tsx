@@ -111,7 +111,6 @@ function AppShell({ ready }: AppShellProps) {
           visible={introFinished && startupUpdate != null}
           update={startupUpdate}
           currentVersion={getCurrentAppVersion()}
-          dismissOnLater
           onClose={() => setStartupUpdate(null)}
         />
       </View>

@@ -182,6 +182,17 @@ export function ReadingScreen({
     };
   }, [bottomPad, framePad, leftPad, metaHeight, pageHeight, rightPad, textPadX, topPad, windowWidth]);
 
+  const [measuredTextViewport, setMeasuredTextViewport] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => setMeasuredTextViewport(null), [geometry.innerWidth, geometry.innerHeight]);
+  const handleViewportMeasured = useCallback((width: number, height: number) => {
+    setMeasuredTextViewport((current) =>
+      current && Math.abs(current.width - width) < 1 && Math.abs(current.height - height) < 1
+        ? current : { width, height },
+    );
+  }, []);
+  const paginationWidth = measuredTextViewport?.width ?? geometry.innerWidth;
+  const paginationHeight = measuredTextViewport?.height ?? geometry.innerHeight;
+
   const palette = useMemo(() => getMushafPalette(isDark), [isDark]);
 
   /* ------------------------------- Pages ---------------------------------- */
@@ -203,17 +214,17 @@ export function ReadingScreen({
     if (!data || !dynamicActive) return [];
     return buildDynamicMushafPages(data, {
       fontSize,
-      width: geometry.innerWidth,
-      height: geometry.innerHeight,
+      width: paginationWidth,
+      height: paginationHeight,
     });
-  }, [data, dynamicActive, fontSize, geometry.innerHeight, geometry.innerWidth]);
+  }, [data, dynamicActive, fontSize, paginationHeight, paginationWidth]);
 
   const pages = dynamicActive ? dynamicPages : standardPages;
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   const pageCount = pages.length;
   const paginationKey = dynamicActive
-    ? `dynamic:${fontSize}:${Math.round(geometry.innerWidth)}:${Math.round(geometry.innerHeight)}`
+    ? `dynamic:${fontSize}:${Math.round(paginationWidth)}:${Math.round(paginationHeight)}`
     : 'mushaf';
 
   const routeKey = `${surahNumber}:${startAyah}:${startPageIndex ?? ''}`;
@@ -606,6 +617,7 @@ export function ReadingScreen({
         fontSize={fontSize}
         isBookmarked={item.pageIndex === bookmarkedPageIndex}
         onToggleOverlay={toggleOverlay}
+        onViewportMeasured={handleViewportMeasured}
       />
     ),
     [
@@ -613,6 +625,7 @@ export function ReadingScreen({
       bookmarkedPageIndex,
       fontSize,
       geometry,
+      handleViewportMeasured,
       mushafTextAlign,
       numeralStyle,
       pageHeight,

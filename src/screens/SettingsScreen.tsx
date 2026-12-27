@@ -28,7 +28,6 @@ import {
   compareVersions,
   getCurrentAppVersion,
   getKnownAvailableUpdate,
-  isUpdateDismissed,
   subscribeToUpdateChange,
   type UpdateInfo,
 } from '../services/updateService';
@@ -328,8 +327,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   }, []);
 
   // Mirror the shared update state: seed from an already-known release and
-  // stay in sync if a background/manual check completes (or a dismissal
-  // happens) after this screen has mounted.
+  // stay in sync if a background/manual check completes after mount.
   useEffect(() => {
     let active = true;
     const sync = (known: UpdateInfo | null) => {
@@ -339,17 +337,8 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         setUpdateStatus((previous) => (previous === 'available' ? 'idle' : previous));
         return;
       }
-      void isUpdateDismissed(known.version).then((dismissed) => {
-        if (!active) return;
-        if (dismissed) {
-          setAvailableUpdate((previous) =>
-            previous && compareVersions(previous.version, known.version) <= 0 ? null : previous,
-          );
-          return;
-        }
-        setAvailableUpdate(known);
-        setUpdateStatus((previous) => (previous === 'checking' ? previous : 'available'));
-      });
+      setAvailableUpdate(known);
+      setUpdateStatus((previous) => (previous === 'checking' ? previous : 'available'));
     };
     sync(getKnownAvailableUpdate());
     const unsubscribe = subscribeToUpdateChange(sync);
@@ -453,7 +442,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
               return (
                 <PressableScale
                   key={option.mode}
-                  onPress={() => setThemeMode(option.mode)}
+                  onPress={(event) => setThemeMode(option.mode, { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
                   scaleTo={0.96}
                   haptic="selection"
                   style={[

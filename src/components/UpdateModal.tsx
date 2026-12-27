@@ -1,7 +1,8 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,7 +13,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettings } from '../context/SettingsContext';
-import { dismissUpdateVersion } from '../services/updateService';
+import { createApkDownload, openAndroidInstaller, openInstallPermissionSettings, validateDownloadedApk } from '../services/apkInstaller';
+import type { DownloadTask, File } from 'expo-file-system';
 import type { UpdateInfo } from '../services/updateService';
 import { fontFamily, radius, spacing, useTheme } from '../theme';
 import type { NumeralStyle } from '../types';
@@ -24,8 +26,6 @@ export interface UpdateModalProps {
   visible: boolean;
   update: UpdateInfo | null;
   currentVersion: string;
-  /** When true, "لاحقاً" remembers this release as dismissed (auto-check flow). */
-  dismissOnLater?: boolean;
   onClose: () => void;
 }
 
@@ -56,13 +56,28 @@ export function UpdateModal({
   visible,
   update,
   currentVersion,
-  dismissOnLater = false,
   onClose,
 }: UpdateModalProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors } = useTheme();
   const { numeralStyle } = useSettings();
+  const [downloadStatus, setDownloadStatus] = useState<'idle' | 'downloading' | 'ready' | 'installing' | 'error'>('idle');
+  const [progress, setProgress] = useState({ written: 0, total: 0 });
+  const [downloadError, setDownloadError] = useState('');
+  const taskRef = useRef<DownloadTask | null>(null);
+  const fileRef = useRef<File | null>(null);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => () => {
+    cancelledRef.current = true;
+    taskRef.current?.cancel();
+  }, []);
+  useEffect(() => {
+    fileRef.current = null;
+    setDownloadStatus('idle');
+    setDownloadError('');
+  }, [update?.version]);
 
   const compact = windowWidth > windowHeight || windowHeight < 600;
   const maxCardHeight = Math.max(200, windowHeight - insets.top - insets.bottom - 24);
@@ -85,17 +100,72 @@ export function UpdateModal({
     });
   }, []);
 
-  const handleLater = useCallback(async () => {
-    if (dismissOnLater && update) {
-      await dismissUpdateVersion(update.version);
-    }
+  const handleLater = useCallback(() => {
+    cancelledRef.current = true;
+    taskRef.current?.cancel();
+    taskRef.current = null;
+    fileRef.current = null;
+    setDownloadStatus('idle');
+    setDownloadError('');
     onClose();
-  }, [dismissOnLater, onClose, update]);
+  }, [onClose]);
 
-  const handleDownload = useCallback(() => {
-    if (!update) return;
-    openUrl(update.downloadUrl);
-  }, [openUrl, update]);
+  const handleDownload = useCallback(async () => {
+    if (!update?.apk || Platform.OS !== 'android' || downloadStatus === 'downloading') return;
+    cancelledRef.current = false;
+    setDownloadError('');
+    fileRef.current = null;
+    setProgress({ written: 0, total: update.apk.size });
+    setDownloadStatus('downloading');
+    let destination: File | null = null;
+    try {
+      const download = createApkDownload(update.apk, update.version, (written, total) => {
+        if (!cancelledRef.current) setProgress({ written, total });
+      });
+      destination = download.destination;
+      taskRef.current = download.task;
+      const file = await download.task.downloadAsync();
+      if (cancelledRef.current || !file) return;
+      validateDownloadedApk(file, update.apk);
+      fileRef.current = file;
+      setDownloadStatus('ready');
+      try {
+        await openAndroidInstaller(file);
+      } catch {
+        if (!cancelledRef.current) {
+          setDownloadError('تعذّر فتح مثبّت أندرويد. اسمح بالتثبيت من هذا المصدر ثم أعد المحاولة.');
+          setDownloadStatus('error');
+        }
+      }
+    } catch (error) {
+      if (cancelledRef.current) return;
+      if (destination?.exists && !fileRef.current) destination.delete();
+      setDownloadError(error instanceof Error ? error.message : 'تعذّر تحميل أو فتح ملف التحديث.');
+      setDownloadStatus('error');
+    } finally {
+      taskRef.current = null;
+    }
+  }, [downloadStatus, update]);
+
+  const handleInstall = useCallback(async () => {
+    if (!fileRef.current) return;
+    setDownloadStatus('installing');
+    try {
+      await openAndroidInstaller(fileRef.current);
+      setDownloadStatus('ready');
+    } catch {
+      setDownloadError('تعذّر فتح مثبّت أندرويد. اسمح بتثبيت التطبيقات من هذا المصدر ثم أعد المحاولة.');
+      setDownloadStatus('error');
+    }
+  }, []);
+
+  const handleCancelDownload = useCallback(() => {
+    cancelledRef.current = true;
+    taskRef.current?.cancel();
+    taskRef.current = null;
+    setDownloadStatus('idle');
+    setProgress({ written: 0, total: 0 });
+  }, []);
 
   const handleOpenGithub = useCallback(() => {
     if (!update) return;
@@ -309,10 +379,28 @@ export function UpdateModal({
               </Text>
             </ScrollView>
 
+            {downloadStatus === 'downloading' ? (
+              <View style={{ width: '100%', gap: 5 }}>
+                <ThemedText color="textSecondary" style={styles.metaText}>
+                  جارٍ التحميل: {progress.total > 0 ? `${formatNumber(Math.min(100, Math.round(progress.written / progress.total * 100)), numeralStyle)}٪` : formatApkSize(progress.written, numeralStyle) ?? '…'}
+                </ThemedText>
+                <View style={{ height: 5, borderRadius: 3, backgroundColor: colors.surfaceAlt, overflow: 'hidden' }}>
+                  <View style={{ height: 5, width: `${progress.total > 0 ? Math.min(100, progress.written / progress.total * 100) : 3}%`, backgroundColor: colors.accent }} />
+                </View>
+              </View>
+            ) : null}
+            {downloadError ? <ThemedText color="error" style={styles.metaText}>{downloadError}</ThemedText> : null}
+            {!update.apk ? <ThemedText color="error" style={styles.metaText}>لا يحتوي هذا الإصدار على ملف APK. تحقّق من صفحة الإصدار.</ThemedText> : null}
+
             {/* Actions */}
             <View style={[styles.actions, compact ? styles.actionsRow : null]}>
               <PressableScale
-                onPress={handleDownload}
+                onPress={() => {
+                  if (downloadStatus === 'downloading') handleCancelDownload();
+                  else if (downloadStatus === 'ready' || (downloadStatus === 'error' && fileRef.current?.exists)) void handleInstall();
+                  else void handleDownload();
+                }}
+                disabled={!update.apk || Platform.OS !== 'android'}
                 scaleTo={0.97}
                 haptic="light"
                 style={[
@@ -322,7 +410,7 @@ export function UpdateModal({
                   { backgroundColor: colors.accent },
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="تحميل التحديث"
+                accessibilityLabel={downloadStatus === 'downloading' ? 'إلغاء التحميل' : downloadStatus === 'ready' ? 'فتح مثبّت أندرويد' : 'تحميل التحديث'}
               >
                 <Ionicons
                   name="download-outline"
@@ -330,9 +418,15 @@ export function UpdateModal({
                   color={colors.onAccent}
                 />
                 <Text style={[styles.primaryText, { color: colors.onAccent }]}>
-                  تحميل التحديث
+                  {downloadStatus === 'downloading' ? 'إلغاء التحميل' : downloadStatus === 'ready' ? 'فتح المثبّت' : downloadStatus === 'error' && fileRef.current?.exists ? 'إعادة فتح المثبّت' : update.apk ? 'تحميل التحديث' : 'ملف APK غير متاح'}
                 </Text>
               </PressableScale>
+
+              {downloadStatus === 'error' && fileRef.current?.exists ? (
+                <PressableScale onPress={() => void openInstallPermissionSettings()} style={styles.secondaryButton} accessibilityRole="button" accessibilityLabel="إعدادات إذن تثبيت التطبيقات">
+                  <ThemedText color="accent">إذن التثبيت</ThemedText>
+                </PressableScale>
+              ) : null}
 
               <PressableScale
                 onPress={handleOpenGithub}

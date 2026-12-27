@@ -13,6 +13,7 @@ import Animated, {
   Easing,
   FadeInDown,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -64,16 +65,19 @@ function HomeTopBar({ onOpenReciters, onOpenSettings }: HomeTopBarProps) {
   const { reciter, isRecitersLoading } = useSettings();
 
   const iconRotation = useSharedValue(0);
+  const reducedMotion = useReducedMotion();
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${iconRotation.value}deg` }],
   }));
 
-  const handleToggleTheme = () => {
-    iconRotation.value = withTiming(iconRotation.value + 180, {
-      duration: 460,
-      easing: Easing.inOut(Easing.cubic),
-    });
-    toggleTheme();
+  const handleToggleTheme = (event: { nativeEvent: { pageX: number; pageY: number } }) => {
+    if (!reducedMotion) {
+      iconRotation.value = withTiming(iconRotation.value + 180, {
+        duration: 460,
+        easing: Easing.inOut(Easing.cubic),
+      });
+    }
+    toggleTheme({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
   };
 
   return (

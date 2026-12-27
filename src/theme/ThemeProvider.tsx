@@ -8,9 +8,9 @@ import React, {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, View, useColorScheme, useWindowDimensions } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
-import { Easing, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { darkColors, lightColors, palettes } from './colors';
 import type { Palette, ThemeMode } from '../types';
 import { getStoredTheme, setStoredTheme } from '../services/storageService';
@@ -23,8 +23,8 @@ export interface ThemeContextValue {
   colors: Palette;
   /** 0 = light, 1 = dark. Animates smoothly on toggle. */
   progress: SharedValue<number>;
-  toggleTheme: () => void;
-  setThemeMode: (mode: ThemeMode) => void;
+  toggleTheme: (origin?: { x: number; y: number }) => void;
+  setThemeMode: (mode: ThemeMode, origin?: { x: number; y: number }) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -47,11 +47,29 @@ interface ThemeProviderProps {
 
 export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProviderProps>) {
   const systemScheme = useColorScheme();
+  const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<ThemeMode | null>(null);
+  const [wave, setWave] = useState<{ x: number; y: number; color: string } | null>(null);
+  const waveScale = useSharedValue(0);
+  const waveStyle = useAnimatedStyle(() => ({ transform: [{ scale: waveScale.value }] }));
+  const waveBusyRef = useRef(false);
+  const reduceMotionRef = useRef(false);
+  const waveTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const modeRef = useRef<ThemeMode | null>(null);
   const progress = useSharedValue(0);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => { reduceMotionRef.current = enabled; });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      reduceMotionRef.current = enabled;
+    });
+    return () => {
+      subscription.remove();
+      waveTimersRef.current.forEach(clearTimeout);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,20 +102,47 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
   }, []);
 
   const setThemeMode = useCallback(
-    (next: ThemeMode) => {
-      if (modeRef.current === next) return;
-      modeRef.current = next;
-      setMode(next);
-      progress.value = withTiming(next === 'dark' ? 1 : 0, THEME_TRANSITION);
-      applySystemChrome(next);
-      void setStoredTheme(next);
+    (next: ThemeMode, origin?: { x: number; y: number }) => {
+      if (modeRef.current === next || waveBusyRef.current) return;
+      const commit = () => {
+        modeRef.current = next;
+        setMode(next);
+        progress.value = reduceMotionRef.current
+          ? (next === 'dark' ? 1 : 0)
+          : withTiming(next === 'dark' ? 1 : 0, THEME_TRANSITION);
+        applySystemChrome(next);
+        void setStoredTheme(next);
+      };
       triggerHaptic('selection');
+      if (reduceMotionRef.current) {
+        commit();
+        return;
+      }
+      waveBusyRef.current = true;
+      setWave({
+        x: origin?.x ?? width / 2,
+        y: origin?.y ?? height / 2,
+        color: palettes[next].background,
+      });
+      waveScale.value = 0;
+      waveTimersRef.current.push(setTimeout(() => {
+        waveScale.value = withTiming(1, { duration: 310, easing: Easing.out(Easing.cubic) });
+      }, 16));
+      waveTimersRef.current.push(setTimeout(() => {
+        commit();
+        waveScale.value = withTiming(0, { duration: 240, easing: Easing.inOut(Easing.cubic) });
+      }, 340));
+      waveTimersRef.current.push(setTimeout(() => {
+        setWave(null);
+        waveBusyRef.current = false;
+        waveTimersRef.current = [];
+      }, 610));
     },
-    [progress],
+    [height, progress, waveScale, width],
   );
 
-  const toggleTheme = useCallback(() => {
-    setThemeMode(modeRef.current === 'dark' ? 'light' : 'dark');
+  const toggleTheme = useCallback((origin?: { x: number; y: number }) => {
+    setThemeMode(modeRef.current === 'dark' ? 'light' : 'dark', origin);
   }, [setThemeMode]);
 
   const value = useMemo<ThemeContextValue | null>(() => {
@@ -114,8 +159,43 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
 
   if (!value) return null;
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  const diameter = wave ? 2 * Math.max(
+    Math.hypot(wave.x, wave.y),
+    Math.hypot(width - wave.x, wave.y),
+    Math.hypot(wave.x, height - wave.y),
+    Math.hypot(width - wave.x, height - wave.y),
+  ) + 8 : 0;
+
+  return (
+    <ThemeContext.Provider value={value}>
+      <View style={styles.root}>
+        {children}
+        {wave ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.wave,
+              {
+                left: wave.x - diameter / 2,
+                top: wave.y - diameter / 2,
+                width: diameter,
+                height: diameter,
+                borderRadius: diameter / 2,
+                backgroundColor: wave.color,
+              },
+              waveStyle,
+            ]}
+          />
+        ) : null}
+      </View>
+    </ThemeContext.Provider>
+  );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, overflow: 'hidden' },
+  wave: { position: 'absolute', zIndex: 1000, elevation: 1000 },
+});
 
 export function useTheme(): ThemeContextValue {
   const context = useContext(ThemeContext);

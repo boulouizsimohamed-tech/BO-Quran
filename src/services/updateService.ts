@@ -37,7 +37,7 @@ export interface UpdateInfo {
 
 export interface StoredUpdateState {
   lastCheckTimestamp: number;
-  dismissedVersion: string | null;
+  knownUpdate?: UpdateInfo | null;
 }
 
 let cachedLatestUpdate: UpdateInfo | null = null;
@@ -178,22 +178,22 @@ export async function fetchLatestUpdate(): Promise<UpdateInfo> {
 async function readStoredState(): Promise<StoredUpdateState> {
   try {
     const raw = await AsyncStorage.getItem(UPDATE_STATE_KEY);
-    if (!raw) return { lastCheckTimestamp: 0, dismissedVersion: null };
+    if (!raw) return { lastCheckTimestamp: 0 };
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return { lastCheckTimestamp: 0, dismissedVersion: null };
+    if (!isRecord(parsed)) return { lastCheckTimestamp: 0 };
     const lastCheckTimestamp =
       typeof parsed.lastCheckTimestamp === 'number' &&
       Number.isFinite(parsed.lastCheckTimestamp) &&
       parsed.lastCheckTimestamp > 0
         ? parsed.lastCheckTimestamp
         : 0;
-    const dismissedVersion =
-      typeof parsed.dismissedVersion === 'string' && parsed.dismissedVersion.trim().length > 0
-        ? normalizeVersionTag(parsed.dismissedVersion)
-        : null;
-    return { lastCheckTimestamp, dismissedVersion };
+    const knownUpdate = isRecord(parsed.knownUpdate) &&
+      typeof parsed.knownUpdate.version === 'string' &&
+      typeof parsed.knownUpdate.htmlUrl === 'string'
+      ? parsed.knownUpdate as unknown as UpdateInfo : null;
+    return { lastCheckTimestamp, knownUpdate };
   } catch {
-    return { lastCheckTimestamp: 0, dismissedVersion: null };
+    return { lastCheckTimestamp: 0 };
   }
 }
 
@@ -214,25 +214,6 @@ export async function markUpdateChecked(timestamp: number = Date.now()): Promise
   await writeStoredState({ ...state, lastCheckTimestamp: timestamp });
 }
 
-export async function dismissUpdateVersion(version: string): Promise<void> {
-  const normalized = normalizeVersionTag(version);
-  const state = await readStoredState();
-  await writeStoredState({
-    ...state,
-    dismissedVersion: normalized,
-  });
-  if (cachedLatestUpdate && compareVersions(cachedLatestUpdate.version, normalized) <= 0) {
-    cachedLatestUpdate = null;
-    notifyUpdateChange();
-  }
-}
-
-export async function isUpdateDismissed(version: string): Promise<boolean> {
-  const state = await readStoredState();
-  if (!state.dismissedVersion) return false;
-  return compareVersions(version, state.dismissedVersion) <= 0;
-}
-
 /** Latest release fetched in this session if it is newer than the app. */
 export function getKnownAvailableUpdate(): UpdateInfo | null {
   if (!cachedLatestUpdate) return null;
@@ -247,34 +228,36 @@ export function getKnownAvailableUpdate(): UpdateInfo | null {
  */
 export async function checkForUpdatesNow(): Promise<UpdateInfo> {
   const info = await fetchLatestUpdate();
-  await markUpdateChecked();
+  const state = await readStoredState();
+  await writeStoredState({ ...state, lastCheckTimestamp: Date.now(), knownUpdate: info });
   return info;
 }
 
 /**
  * Silent startup check throttled to once every 24 hours. Never throws; returns
- * the newer release only when one exists and the user has not dismissed it.
+ * the newer release when one exists. A known release remains visible on every
+ * launch even while the network refresh is throttled or unavailable.
  */
 export async function checkForUpdateOnStartup(): Promise<UpdateInfo | null> {
   try {
     const state = await readStoredState();
     const now = Date.now();
-    if (
-      state.lastCheckTimestamp > 0 &&
-      now - state.lastCheckTimestamp < UPDATE_CHECK_INTERVAL_MS
-    ) {
-      return null;
+    const known = state.knownUpdate && compareVersions(state.knownUpdate.version, getCurrentAppVersion()) > 0
+      ? state.knownUpdate : null;
+    if (known) {
+      cachedLatestUpdate = known;
+      notifyUpdateChange();
     }
-    // Record the attempt before awaiting the network so offline launches are
-    // throttled too and never retry noisily on every start.
-    await writeStoredState({ ...state, lastCheckTimestamp: now });
-
-    const info = await fetchLatestUpdate();
-    if (compareVersions(info.version, getCurrentAppVersion()) <= 0) return null;
-    if (state.dismissedVersion && compareVersions(info.version, state.dismissedVersion) <= 0) {
-      return null;
+    if (known && state.lastCheckTimestamp > 0 && now - state.lastCheckTimestamp < UPDATE_CHECK_INTERVAL_MS) {
+      return known;
     }
-    return info;
+    try {
+      const info = await fetchLatestUpdate();
+      await writeStoredState({ ...state, lastCheckTimestamp: now, knownUpdate: info });
+      return compareVersions(info.version, getCurrentAppVersion()) > 0 ? info : null;
+    } catch {
+      return known;
+    }
   } catch {
     return null;
   }

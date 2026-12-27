@@ -4,7 +4,7 @@ import {
   MUSHAF_PAGE_JUZ,
   MUSHAF_PAGE_START_KEYS,
 } from '../data/mushafMeta';
-import { QURAN_FONT_SIZE, QURAN_LINE_HEIGHT_RATIO } from '../theme';
+import { QURAN_LINE_HEIGHT_RATIO } from '../theme';
 import type { MushafTextAlign, QuranData, Surah } from '../types';
 import { clamp, formatNumber } from './format';
 import type { NumeralStyle } from '../types';
@@ -235,41 +235,19 @@ export interface MushafToken {
 /** Minimal space between tokens, in em (measured from Amiri Quran's space glyph). */
 export const SPACE_WIDTH_EM = 0.29;
 /** Tiny width safety so calibrated shapes never overflow vertically. */
-const WIDTH_SAFETY = 1.02;
+const WIDTH_SAFETY = 1;
 /** Horizontal safety on the measured container width (after padding). */
-export const CONTAINER_SAFETY = 0.985;
-/**
- * Vertical breathing room above/below the text block for tall tashkeel.
- * With `includeFontPadding: false` and a tight lineHeight, Amiri Quran's
- * first line can draw ~0.31em above its line box (standalone waqf marks) and
- * its last line ~0.66em below (kasratan / small low marks under the baseline).
- * Asymmetric padding keeps every mark inside the frame without wasting a
- * full line or adding unnecessary space at the top of the page.
- */
-export const TEXT_TOP_CLEARANCE_EM = 0.4;
-export const TEXT_BOTTOM_CLEARANCE_EM = 0.48;
+export const CONTAINER_SAFETY = 0.96;
+/** Extra edge clearance for the first and last lines' diacritics. */
+export const TEXT_TOP_CLEARANCE_EM = 0.33;
+export const TEXT_BOTTOM_CLEARANCE_EM = 0.42;
 
-/**
- * At small reader sizes Android's glyph advances/hinting pack slightly more
- * words per line than the em-based estimator predicts. A small width
- * calibration keeps pagination from stopping roughly a line short.
- */
-const SMALL_FONT_WIDTH_BOOST = 0.05;
-
-/** Calibration factor applied to the estimated usable line width. */
-export function getSmallFontWidthFactor(fontSize: number): number {
-  if (fontSize >= QURAN_FONT_SIZE.default) return 1;
-  const span = Math.max(1, QURAN_FONT_SIZE.default - QURAN_FONT_SIZE.min);
-  const ratio = clamp((QURAN_FONT_SIZE.default - fontSize) / span, 0, 1);
-  return 1 + SMALL_FONT_WIDTH_BOOST * ratio;
-}
-
-/** Usable line width in em after container safety and small-font calibration. */
+/** Usable line width in em after a small wrapping safety margin. */
 export function getUsableWidthEm(width: number, fontSize: number): number {
   const safeFont = Math.max(1, fontSize);
   return Math.max(
     3,
-    (Math.max(1, width) * CONTAINER_SAFETY * getSmallFontWidthFactor(safeFont)) / safeFont,
+    (Math.max(1, width) * CONTAINER_SAFETY) / safeFont,
   );
 }
 
@@ -325,7 +303,15 @@ function charWidthEm(char: string): number {
 
 export function estimateWordWidthEm(word: string): number {
   let width = 0;
-  for (const char of word) width += charWidthEm(char);
+  let previousJoining = false;
+  for (const char of word) {
+    width += charWidthEm(char);
+    if (DIACRITIC_RE.test(char)) continue;
+    // Arabic joining shares horizontal advances; summing isolated letter
+    // widths overestimates every connected word, especially at A-.
+    if (previousJoining && !NARROW_LETTERS.has(char)) width -= 0.075;
+    previousJoining = !NARROW_LETTERS.has(char);
+  }
   return width * WIDTH_SAFETY;
 }
 
@@ -457,7 +443,7 @@ function estimateLineCount(tokens: MushafToken[], fontSize: number, width: numbe
 }
 
 /** Below this average, justification stretches sparse lines too much. */
-export const JUSTIFY_MIN_AVERAGE_WORDS_PER_LINE = 6;
+export const JUSTIFY_MIN_AVERAGE_WORDS_PER_LINE = 8;
 /** If the font is large relative to the line width, justify gaps become huge. */
 export const JUSTIFY_MAX_FONT_TO_WIDTH_RATIO = 0.115;
 

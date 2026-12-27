@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import type { LayoutChangeEvent, TextLayoutEvent } from 'react-native';
 import { QURAN_FONT_SIZE, fontFamily } from '../theme';
 import type { MushafTextAlign, NumeralStyle } from '../types';
 import { clamp, formatNumber, formatVerseCount } from '../utils/format';
@@ -117,6 +117,7 @@ export interface MushafPageItemProps {
   isBookmarked: boolean;
   /** Tapping the page toggles the reader's floating overlay bars. */
   onToggleOverlay?: () => void;
+  onViewportMeasured?: (width: number, height: number) => void;
 }
 
 /**
@@ -144,9 +145,11 @@ export const MushafPageItem = memo(function MushafPageItem({
   fontSize,
   isBookmarked,
   onToggleOverlay,
+  onViewportMeasured,
 }: MushafPageItemProps) {
-  const contentWidth = geometry.innerWidth;
-  const contentHeight = geometry.innerHeight;
+  const [measuredViewport, setMeasuredViewport] = useState<{ width: number; height: number } | null>(null);
+  const contentWidth = measuredViewport?.width ?? geometry.innerWidth;
+  const contentHeight = measuredViewport?.height ?? geometry.innerHeight;
   const dynamicMode = page?.mode === 'dynamic';
 
   const fit = useMemo(() => {
@@ -172,6 +175,7 @@ export const MushafPageItem = memo(function MushafPageItem({
   const [dynamicLineScale, setDynamicLineScale] = useState(1);
   const dynamicScaleRef = useRef(1);
   const [overflowing, setOverflowing] = useState(false);
+  const [sparseNativeLine, setSparseNativeLine] = useState(false);
   const attemptsRef = useRef(0);
   const lastGoodScaleRef = useRef<number | null>(null);
   const grewLastRef = useRef(false);
@@ -189,6 +193,7 @@ export const MushafPageItem = memo(function MushafPageItem({
     setScale(1);
     setDynamicLineScale(1);
     setOverflowing(false);
+    setSparseNativeLine(false);
   }, [fitKey]);
 
   const baseFont = dynamicMode ? fontSize : fit.fontSize;
@@ -211,10 +216,22 @@ export const MushafPageItem = memo(function MushafPageItem({
   const effectiveTextAlign = useMemo(
     () =>
       page
-        ? resolveMushafTextAlign(page, textAlign, displayedFont, contentWidth)
+        ? sparseNativeLine && textAlign === 'justify'
+          ? 'right'
+          : resolveMushafTextAlign(page, textAlign, displayedFont, contentWidth)
         : textAlign,
-    [contentWidth, displayedFont, page, textAlign],
+    [contentWidth, displayedFont, page, sparseNativeLine, textAlign],
   );
+
+  const handleNativeLines = useCallback((event: TextLayoutEvent) => {
+    if (textAlign !== 'justify' || sparseNativeLine) return;
+    const lines = event.nativeEvent.lines;
+    // Android's shaped line breaks are authoritative. A short internal line
+    // would spread its few spaces across the full frame under justify.
+    if (lines.slice(0, -1).some((line) => line.text.trim().split(/\s+/).length < 6)) {
+      setSparseNativeLine(true);
+    }
+  }, [sparseNativeLine, textAlign]);
 
   const applyMeasuredHeight = useCallback(
     (height: number) => {
@@ -228,10 +245,10 @@ export const MushafPageItem = memo(function MushafPageItem({
       if (dynamicMode) {
         if (attemptsRef.current >= 5) return;
         const current = dynamicScaleRef.current;
-        const maxScale = 1.1;
-        const minScale = 0.9;
+        const maxScale = 1.03;
+        const minScale = 0.96;
         let next = current;
-        if (height > contentHeight - 1) {
+        if (height > contentHeight - 4) {
           const ratio = Math.sqrt(
             Math.max(0.5, (contentHeight - 2) / Math.max(1, height)),
           );
@@ -423,6 +440,7 @@ export const MushafPageItem = memo(function MushafPageItem({
           <Text
             allowFontScaling={false}
             textBreakStrategy="simple"
+            onTextLayout={handleNativeLines}
             style={[
               styles.pageText,
               {
@@ -445,6 +463,7 @@ export const MushafPageItem = memo(function MushafPageItem({
       displayedFont,
       dynamicMode,
       effectiveTextAlign,
+      handleNativeLines,
       lineHeight,
       numeralStyle,
       palette,
@@ -545,11 +564,19 @@ export const MushafPageItem = memo(function MushafPageItem({
 
             <ScrollView
               style={styles.pageScroll}
+              onLayout={(event) => {
+                const { width, height } = event.nativeEvent.layout;
+                const actualWidth = Math.max(80, width - geometry.textPadX * 2);
+                if (height > 0 && (Math.abs(actualWidth - contentWidth) > 1 || Math.abs(height - contentHeight) > 1)) {
+                  setMeasuredViewport({ width: actualWidth, height });
+                }
+                if (height > 0) onViewportMeasured?.(actualWidth, height);
+              }}
               contentContainerStyle={[
                 styles.pageScrollContent,
                 { paddingHorizontal: geometry.textPadX },
               ]}
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator={overflowing}
               bounces={false}
               overScrollMode="never"
               scrollEnabled={zoomed || overflowing}
@@ -680,7 +707,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.quran,
     textAlign: 'justify',
     writingDirection: 'rtl',
-    includeFontPadding: false,
+    includeFontPadding: true,
     letterSpacing: 0,
   },
   marker: {

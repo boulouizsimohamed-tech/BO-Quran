@@ -5,7 +5,9 @@ import Animated, {
   Easing,
   FadeInDown,
   LinearTransition,
+  ZoomIn,
   useAnimatedStyle,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import type { Surah } from '../types';
 import { useSettings } from '../context/SettingsContext';
@@ -19,7 +21,7 @@ import {
 } from '../theme';
 import { formatVerseCount } from '../utils/format';
 import { PressableScale } from './PressableScale';
-import { SurahBadge } from './Ornament';
+import { CalligraphicSurahName } from './CalligraphicSurahName';
 import { ThemedText } from './ThemedText';
 
 export interface SurahCardProps {
@@ -45,6 +47,7 @@ function SurahCardComponent({
   onToggleAudio,
 }: SurahCardProps) {
   const { colors, isDark } = useTheme();
+  const reducedMotion = useReducedMotion();
   const { numeralStyle } = useSettings();
   const surface = useThemeColor('surface');
   const accentSoft = useThemeColor('accentSoft');
@@ -79,7 +82,7 @@ function SurahCardComponent({
           accessibilityLabel={`سورة ${surah.name}، ${surah.revelationLabel}، ${formatVerseCount(surah.verseCount, numeralStyle)}`}
           accessibilityHint="اضغط لفتح السورة للقراءة"
         >
-          <SurahBadge number={surah.number} active={isActiveTrack} />
+          <CalligraphicSurahName name={surah.name} color={isActiveTrack ? colors.accent : colors.gold} />
           <View style={styles.info}>
             <ThemedText preset="subtitle" numberOfLines={1} style={styles.name}>
               {surah.name}
@@ -112,12 +115,14 @@ function SurahCardComponent({
             {isLoadingTrack ? (
               <ActivityIndicator size="small" color={colors.accent} />
             ) : (
-              <Ionicons
-                name={isPlayingTrack ? 'pause' : 'play'}
-                size={19}
-                color={playIconColor}
-                style={isPlayingTrack ? undefined : styles.playGlyph}
-              />
+              <Animated.View key={isPlayingTrack ? 'pause' : 'play'} entering={reducedMotion ? undefined : ZoomIn.duration(170)}>
+                <Ionicons
+                  name={isPlayingTrack ? 'pause' : 'play'}
+                  size={19}
+                  color={playIconColor}
+                  style={isPlayingTrack ? undefined : styles.playGlyph}
+                />
+              </Animated.View>
             )}
           </Animated.View>
         </PressableScale>
@@ -148,6 +153,7 @@ const styles = StyleSheet.create({
   },
   info: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'flex-end',
   },
   name: {

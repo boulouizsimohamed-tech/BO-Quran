@@ -12,9 +12,11 @@ import Animated, {
   cancelAnimation,
   Easing,
   FadeInDown,
+  ZoomIn,
   interpolate,
   interpolateColor,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -52,6 +54,7 @@ import { StarMark } from './Ornament';
 import { PressableScale } from './PressableScale';
 import { SeekBar } from './SeekBar';
 import { ThemedText } from './ThemedText';
+import { CalligraphicSurahName } from './CalligraphicSurahName';
 
 export interface FullPlayerModalProps {
   visible: boolean;
@@ -127,6 +130,7 @@ export function FullPlayerModal({
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, isDark, progress } = useTheme();
+  const reducedMotion = useReducedMotion();
   const { reciter, numeralStyle } = useSettings();
   const audio = useAudioState();
   const { data } = useQuran();
@@ -349,48 +353,12 @@ export function FullPlayerModal({
                       filledCenter={false}
                     />
                   </View>
-                  <View style={[styles.discContent, { maxWidth: medallionSize * 0.66 }]}>
-                    <ThemedText
-                      color="accent"
-                      align="center"
-                      numberOfLines={2}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.62}
-                      allowFontScaling={false}
-                      style={[
-                        styles.discSurahName,
-                        {
-                          fontSize: clamp(Math.round(medallionSize * 0.105), 12, 21),
-                          lineHeight: clamp(Math.round(medallionSize * 0.155), 18, 30),
-                        },
-                      ]}
-                    >
-                      سورة {surah.name}
-                    </ThemedText>
-                    <View
-                      style={[
-                        styles.discRule,
-                        {
-                          width: Math.round(medallionSize * 0.2),
-                          backgroundColor: colors.gold,
-                        },
-                      ]}
-                    />
-                    <ThemedText
-                      color="gold"
-                      align="center"
-                      allowFontScaling={false}
-                      style={[
-                        styles.discNumber,
-                        {
-                          fontSize: clamp(Math.round(medallionSize * 0.082), 10, 16),
-                          lineHeight: clamp(Math.round(medallionSize * 0.115), 14, 22),
-                        },
-                      ]}
-                    >
-                      {formatNumber(surahNumber, numeralStyle)}
-                    </ThemedText>
-                  </View>
+                  <CalligraphicSurahName
+                    name={surah.name}
+                    color={colors.gold}
+                    size={medallionSize * 0.58}
+                    disc
+                  />
                 </Animated.View>
               </View>
             </View>
@@ -548,12 +516,14 @@ export function FullPlayerModal({
                 {status === 'loading' ? (
                   <ActivityIndicator size="large" color={colors.onAccent} />
                 ) : (
-                  <Ionicons
-                    name={playIcon}
-                    size={landscape ? 25 : 29}
-                    color={colors.onAccent}
-                    style={playIcon === 'play' ? styles.mainPlayGlyph : undefined}
-                  />
+                  <Animated.View key={playIcon} entering={reducedMotion ? undefined : ZoomIn.duration(170)}>
+                    <Ionicons
+                      name={playIcon}
+                      size={landscape ? 25 : 29}
+                      color={colors.onAccent}
+                      style={playIcon === 'play' ? styles.mainPlayGlyph : undefined}
+                    />
+                  </Animated.View>
                 )}
               </PressableScale>
 

@@ -56,11 +56,7 @@ const pageCache = new WeakMap<QuranData, Map<string, MushafPageContent[]>>();
 /** Soft target: dynamic pages fill ~99% of the frame after vertical clearance. */
 const TARGET_FILL_RATIO = 0.992;
 /** Residual line-height tuning so pages close remaining slivers without airy spacing. */
-const MAX_LINE_HEIGHT_GROWTH = 0.11;
-/** Tiny residual balanced inset, only when line tuning hits its cap. */
-const MAX_BALANCED_INSET_RATIO = 0.012;
-/** Only avoid a single-chunk last line when the page has enough lines to absorb it. */
-const ORPHAN_MIN_LINE_COUNT = 7;
+const MAX_LINE_HEIGHT_GROWTH = 0.06;
 const MAX_CACHED_PAGINATIONS = 24;
 
 /* -------------------------------------------------------------------------- */
@@ -128,30 +124,18 @@ function computeDynamicPages(
   let continued = false;
   let guard = 0;
 
-  while (flatIndex < flat.length && guard < flat.length + 64) {
+  while (flatIndex < flat.length && guard < 100_000) {
     guard += 1;
 
-    const pageStartFlatIndex: number = flatIndex;
-    const pageStartWordOffset: number = wordOffset;
-    const pageStartContinued: boolean = continued;
     let builtPage: MushafPageContent | null = null;
-    let maxLines: number | null = null;
-    let finished = false;
 
-    for (let attempt = 0; attempt < 2 && !finished; attempt += 1) {
-      if (attempt > 0) {
-        flatIndex = pageStartFlatIndex;
-        wordOffset = pageStartWordOffset;
-        continued = pageStartContinued;
-      }
-
+    {
       const segments: MutableSegment[] = [];
       let usedHeight = 0;
       let lineCount = 0;
       let lineWidthEm = 0;
       let hasOpenLine = false;
       let placedAnyWord = false;
-      let currentLineChunks = 0;
 
       const placeChunk = (chunkWidthEm: number): boolean => {
         if (chunkWidthEm > usableWidthEm) {
@@ -159,26 +143,21 @@ function computeDynamicPages(
           // extra wrapped lines it would occupy.
           const extraLines = Math.ceil(chunkWidthEm / usableWidthEm);
           if (usedHeight + extraLines * baseLineHeight > heightBudget + 0.01) return false;
-          if (maxLines != null && lineCount + extraLines > maxLines) return false;
           usedHeight += extraLines * baseLineHeight;
           lineCount += extraLines;
           hasOpenLine = true;
           lineWidthEm = chunkWidthEm % usableWidthEm || usableWidthEm;
-          currentLineChunks = 1;
           return true;
         }
         if (hasOpenLine && lineWidthEm + SPACE_WIDTH_EM + chunkWidthEm <= usableWidthEm) {
           lineWidthEm += SPACE_WIDTH_EM + chunkWidthEm;
-          currentLineChunks += 1;
           return true;
         }
         if (usedHeight + baseLineHeight > heightBudget + 0.01) return false;
-        if (maxLines != null && lineCount >= maxLines) return false;
         usedHeight += baseLineHeight;
         lineCount += 1;
         hasOpenLine = true;
         lineWidthEm = chunkWidthEm;
-        currentLineChunks = 1;
         return true;
       };
 
@@ -189,6 +168,7 @@ function computeDynamicPages(
         const lastSegment = segments.length > 0 ? segments[segments.length - 1] : null;
         let segment: MutableSegment;
         let startsNewSegment = false;
+        const heightBeforeSegment = usedHeight;
 
         if (lastSegment && lastSegment.surah.number === ayah.surah.number) {
           segment = lastSegment;
@@ -212,7 +192,6 @@ function computeDynamicPages(
             // surah opening to the next page (never leave a dangling banner).
             break;
           }
-          if (maxLines != null && lineCount >= maxLines) break;
           usedHeight += gap + bannerMetrics.height + bannerMetrics.gap;
           if (showBismillah) usedHeight += bismillahMetrics.height + bismillahMetrics.gap;
           segment = {
@@ -225,7 +204,6 @@ function computeDynamicPages(
           segments.push(segment);
           startsNewSegment = true;
         } else {
-          if (maxLines != null && lineCount >= maxLines) break;
           segment = {
             surah: ayah.surah,
             startAyah: ayah.ayahNumber,
@@ -242,7 +220,6 @@ function computeDynamicPages(
           // starts a fresh line.
           hasOpenLine = false;
           lineWidthEm = 0;
-          currentLineChunks = 0;
         }
 
         const startWord = wordOffset;
@@ -281,6 +258,12 @@ function computeDynamicPages(
             break;
           }
         } else {
+          // Do not leave a duplicate, empty surah banner at the bottom when
+          // its first word must move to the next page.
+          if (segment.ayahs.length === 0 && placedAnyWord && startsNewSegment) {
+            segments.pop();
+            usedHeight = heightBeforeSegment;
+          }
           // The ayah placed no words at all: the page is full. Defensive fallback
           // for extremely tiny frames: force one word so pagination advances.
           if (!placedAnyWord && segment.ayahs.length === 0) {
@@ -288,7 +271,6 @@ function computeDynamicPages(
             lineCount += 1;
             hasOpenLine = true;
             lineWidthEm = ayah.wordWidthsEm[startWord];
-            currentLineChunks = 1;
             endWord = startWord + 1;
             const isComplete = endWord >= totalWords;
             const slice: MushafAyahSlice = {
@@ -316,21 +298,7 @@ function computeDynamicPages(
       const firstSegment = segments[0];
       const firstSlice = firstSegment?.ayahs[0];
       if (!firstSegment || !firstSlice) {
-        finished = true;
         break;
-      }
-
-      // Avoid ending a page with a lone word when the page is tall enough for
-      // the line-height tuning to absorb the dropped line gracefully.
-      const hasMoreText = flatIndex < flat.length;
-      if (
-        maxLines == null &&
-        currentLineChunks === 1 &&
-        lineCount >= ORPHAN_MIN_LINE_COUNT &&
-        hasMoreText
-      ) {
-        maxLines = lineCount - 1;
-        continue;
       }
 
       const firstSurah = firstSegment.surah;
@@ -339,19 +307,12 @@ function computeDynamicPages(
       const mushafIndex = getPageIndexForVerse(firstSurah.number, firstAyah);
       const meta = getPageMeta(mushafIndex);
 
-      // Distribute the tiny remaining vertical slack evenly across this page's
-      // line height (tightly capped so spacing never looks airy). Only a tiny
-      // residual inset remains when a whole surah header blocked the last line.
+      // Distribute only a small part of residual slack across text lines.
       const targetHeight = heightBudget * TARGET_FILL_RATIO;
       const desiredExtra = Math.max(0, targetHeight - usedHeight);
       const maxLineGrowth = baseLineHeight * MAX_LINE_HEIGHT_GROWTH;
       const lineDelta =
         lineCount > 0 ? Math.min(desiredExtra / lineCount, maxLineGrowth) : 0;
-      const remaining = Math.max(0, desiredExtra - lineDelta * lineCount);
-      const balancedInset = Math.min(
-        remaining / 2,
-        heightBudget * MAX_BALANCED_INSET_RATIO,
-      );
 
       const surahNames: string[] = [];
       const finalSegments: MushafSegment[] = segments.map((item) => {
@@ -376,11 +337,8 @@ function computeDynamicPages(
         surahNames,
         mode: 'dynamic',
         lineHeight: baseLineHeight + lineDelta,
-        contentPadTop: balancedInset,
-        contentPadBottom: balancedInset,
         standardPageNumber: mushafIndex + 1,
       };
-      finished = true;
     }
 
     if (!builtPage) break;
