@@ -128,7 +128,7 @@ export function UpdateModal({
         ]}
       >
         <Pressable
-          style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.scrim }]}
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
           onPress={() => {
             void handleLater();
           }}
