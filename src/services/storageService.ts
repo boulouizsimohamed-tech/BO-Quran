@@ -221,3 +221,8 @@ export async function clearStoredData(): Promise<void> {
     console.warn('[storageService] Failed to clear storage', error);
   }
 }
+
+/** Discard reader typography preferences after migrating to fixed page images. */
+export async function removeLegacyReaderPreferences(): Promise<void> {
+  await AsyncStorage.multiRemove([STORAGE_KEYS.fontSize, STORAGE_KEYS.mushafTextAlign]);
+}

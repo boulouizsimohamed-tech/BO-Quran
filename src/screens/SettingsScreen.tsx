@@ -294,7 +294,7 @@ const NUMERAL_OPTIONS: ReadonlyArray<{
 ];
 
 /**
- * Settings: appearance, Quran font size and a minimalist About / Developer
+ * Settings: appearance and a minimalist About / Developer
  * card with the app identity, GitHub link and a dedication for the parents.
  */
 type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
@@ -304,11 +304,6 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, mode, setThemeMode, progress } = useTheme();
   const {
-    fontSize,
-    canIncreaseFont,
-    canDecreaseFont,
-    increaseFontSize,
-    decreaseFontSize,
     numeralStyle,
     setNumeralStyle,
   } = useSettings();
@@ -383,7 +378,6 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
     ),
   }));
 
-  const previewFontSize = Math.min(fontSize, 34);
   const compactLandscape = windowWidth > windowHeight;
   const scrollBottomPadding =
     insets.bottom +
@@ -485,86 +479,11 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
           </View>
         </AnimatedSurface>
 
-        {/* ----------------------------- Quran font -------------------------- */}
-        <SectionHeading icon="text-outline" title="حجم خط المصحف" />
-        <AnimatedSurface delay={70} style={styles.sectionCard}>
-          <View style={[styles.fontPreview, { backgroundColor: colors.surfaceAlt }]}>
-            <Text
-              style={[
-                styles.fontPreviewText,
-                {
-                  color: colors.text,
-                  fontSize: previewFontSize,
-                  lineHeight: previewFontSize * 1.95,
-                },
-              ]}
-              numberOfLines={2}
-            >
-              ﴿ وَرَتِّلِ الْقُرْآنَ تَرْتِيلًا ﴾
-            </Text>
-          </View>
-
-          <View style={styles.fontControlsRow}>
-            <View style={styles.fontControlsButtons}>
-              <PressableScale
-                onPress={decreaseFontSize}
-                disabled={!canDecreaseFont}
-                scaleTo={0.88}
-                haptic="selection"
-                style={[
-                  styles.fontButton,
-                  {
-                    backgroundColor: colors.surfaceAlt,
-                    opacity: canDecreaseFont ? 1 : 0.35,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="تصغير حجم خط المصحف"
-                accessibilityState={{ disabled: !canDecreaseFont }}
-              >
-                <Text style={[styles.fontLetter, { color: colors.text }]}>أ</Text>
-                <Ionicons name="remove" size={11} color={colors.textSecondary} />
-              </PressableScale>
-
-              <PressableScale
-                onPress={increaseFontSize}
-                disabled={!canIncreaseFont}
-                scaleTo={0.88}
-                haptic="selection"
-                style={[
-                  styles.fontButton,
-                  {
-                    backgroundColor: colors.surfaceAlt,
-                    opacity: canIncreaseFont ? 1 : 0.35,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="تكبير حجم خط المصحف"
-                accessibilityState={{ disabled: !canIncreaseFont }}
-              >
-                <Text style={[styles.fontLetterLarge, { color: colors.accent }]}>أ</Text>
-                <Ionicons name="add" size={11} color={colors.accent} />
-              </PressableScale>
-            </View>
-
-            <View style={styles.fontMeta}>
-              <ThemedText color="textMuted" style={styles.fontMetaLabel}>
-                الحجم الحالي
-              </ThemedText>
-              <View style={[styles.fontValuePill, { backgroundColor: colors.goldSoft }]}>
-                <ThemedText color="gold" style={styles.fontValueText}>
-                  {formatNumber(fontSize, numeralStyle)}
-                </ThemedText>
-              </View>
-            </View>
-          </View>
-        </AnimatedSurface>
-
         {/* --------------------------- Numeral style ------------------------- */}
         <SectionHeading
           icon="language-outline"
           title="شكل الأرقام"
-          hint="طريقة عرض الأرقام في المصحف والقوائم والمشغّل"
+          hint="طريقة عرض الأرقام في القوائم والمشغّل؛ أرقام صور المصحف ثابتة"
         />
         <AnimatedSurface delay={120} style={styles.sectionCard}>
           <View style={styles.themeRow}>

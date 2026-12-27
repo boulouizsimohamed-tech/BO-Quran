@@ -13,7 +13,6 @@ import {
   Keyboard,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
   useWindowDimensions,
@@ -25,14 +24,13 @@ import { useAudioState } from '../context/AudioContext';
 import { useQuran } from '../context/QuranContext';
 import { useSettings } from '../context/SettingsContext';
 import {
-  QURAN_FONT_SIZE,
   fontFamily,
   layout,
   radius,
   spacing,
   useTheme,
 } from '../theme';
-import type { MushafTextAlign, NumeralStyle, Surah, ThemeMode } from '../types';
+import type { NumeralStyle, Surah, ThemeMode } from '../types';
 import { REPEAT_MODE_OPTIONS } from '../utils/audioUi';
 import {
   formatNumber,
@@ -115,15 +113,6 @@ const NUMERAL_OPTIONS: ReadonlyArray<{
 }> = [
   { style: 'eastern', label: 'هندية', sample: '١٢٣' },
   { style: 'western', label: 'غربية', sample: '123' },
-];
-
-const TEXT_ALIGN_OPTIONS: ReadonlyArray<{
-  align: MushafTextAlign;
-  label: string;
-}> = [
-  { align: 'justify', label: 'مضبوط' },
-  { align: 'center', label: 'متوسّط' },
-  { align: 'right', label: 'يمين' },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -238,16 +227,8 @@ export function ReaderMenuSheet({
   const { colors, mode, setThemeMode } = useTheme();
   const { data } = useQuran();
   const {
-    fontSize,
-    canIncreaseFont,
-    canDecreaseFont,
-    increaseFontSize,
-    decreaseFontSize,
-    resetFontSize,
     numeralStyle,
     setNumeralStyle,
-    mushafTextAlign,
-    setMushafTextAlign,
     bookmark,
     reciter,
   } = useSettings();
@@ -613,8 +594,6 @@ export function ReaderMenuSheet({
   }
 
   /* ------------------------------- Content -------------------------------- */
-  const fontAtDefault = fontSize === QURAN_FONT_SIZE.default;
-  const fontZoomed = fontSize > QURAN_FONT_SIZE.default;
   const pageCardBorder = pageError ? colors.error : colors.border;
 
   return (
@@ -1196,135 +1175,8 @@ export function ReaderMenuSheet({
                 );
               })}
             </View>
-
-            <GroupLabel title="محاذاة النص" />
-            <View style={styles.alignRow}>
-              {TEXT_ALIGN_OPTIONS.map((option) => {
-                const selected = mushafTextAlign === option.align;
-                return (
-                  <PressableScale
-                    key={option.align}
-                    onPress={() => setMushafTextAlign(option.align)}
-                    scaleTo={0.96}
-                    haptic="selection"
-                    style={[
-                      styles.alignOption,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceAlt,
-                        borderColor: selected ? colors.accent : 'transparent',
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`محاذاة النص ${option.label}`}
-                  >
-                    <ThemedText
-                      color={selected ? 'accent' : 'textSecondary'}
-                      style={styles.alignOptionText}
-                    >
-                      {option.label}
-                    </ThemedText>
-                    <Ionicons
-                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={15}
-                      color={selected ? colors.accent : colors.borderStrong}
-                    />
-                  </PressableScale>
-                );
-              })}
-            </View>
-            <ThemedText color="textMuted" style={styles.settingsHint}>
-              «مضبوط» يساوي بين طرفي السطر، ويعود تلقائياً إلى «يمين» في الصفحات المتباعدة أو الخط الكبير. «يمين» يترك السطور بطبيعتها.
-            </ThemedText>
-
-            <GroupLabel title="حجم الخط" />
-            <View
-              style={[
-                styles.fontCard,
-                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.fontControlsRow}>
-                <PressableScale
-                  onPress={increaseFontSize}
-                  disabled={!canIncreaseFont}
-                  scaleTo={0.88}
-                  haptic="selection"
-                  style={[
-                    styles.fontButton,
-                    { backgroundColor: colors.surface, opacity: canIncreaseFont ? 1 : 0.35 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="تكبير حجم خط المصحف"
-                  accessibilityState={{ disabled: !canIncreaseFont }}
-                >
-                  <Text style={[styles.fontLetterLarge, { color: colors.accent }]}>أ</Text>
-                  <Ionicons name="add" size={12} color={colors.accent} />
-                </PressableScale>
-
-                <View style={[styles.fontValuePill, { backgroundColor: colors.goldSoft }]}>
-                  <ThemedText color="gold" style={styles.fontValueText}>
-                    {formatNumber(fontSize, numeralStyle)}
-                  </ThemedText>
-                </View>
-
-                <PressableScale
-                  onPress={decreaseFontSize}
-                  disabled={!canDecreaseFont}
-                  scaleTo={0.88}
-                  haptic="selection"
-                  style={[
-                    styles.fontButton,
-                    { backgroundColor: colors.surface, opacity: canDecreaseFont ? 1 : 0.35 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="تصغير حجم خط المصحف"
-                  accessibilityState={{ disabled: !canDecreaseFont }}
-                >
-                  <Text style={[styles.fontLetter, { color: colors.text }]}>أ</Text>
-                  <Ionicons name="remove" size={12} color={colors.textSecondary} />
-                </PressableScale>
-              </View>
-
-              <PressableScale
-                onPress={resetFontSize}
-                disabled={fontAtDefault}
-                scaleTo={0.97}
-                haptic="selection"
-                style={[
-                  styles.fitButton,
-                  {
-                    backgroundColor: fontAtDefault ? colors.surface : colors.accentSoft,
-                    borderColor: fontAtDefault ? colors.border : colors.accent,
-                    opacity: fontAtDefault ? 0.75 : 1,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="ملاءمة حجم الخط للصفحة تلقائيًا"
-                accessibilityState={{ disabled: fontAtDefault }}
-              >
-                <Ionicons
-                  name="resize-outline"
-                  size={16}
-                  color={fontAtDefault ? colors.textMuted : colors.accent}
-                />
-                <ThemedText
-                  color={fontAtDefault ? 'textMuted' : 'accent'}
-                  style={styles.fitButtonText}
-                >
-                  ملاءمة الصفحة
-                </ThemedText>
-                {fontAtDefault ? (
-                  <Ionicons name="checkmark-circle" size={16} color={colors.accent} />
-                ) : null}
-              </PressableScale>
-            </View>
-            <ThemedText color="textMuted" style={styles.settingsHint}>
-              {fontAtDefault
-                ? 'الوضع الافتراضي: مصحف المدينة ٦٠٤ صفحات، والنص مضبوط ليملأ كل صفحة دون فراغ.'
-                : fontZoomed
-                  ? `إعادة تدفّق ديناميكي (${formatNumber(pageCount, numeralStyle)} صفحة): يُوزَّع النص ليملأ كل صفحة، والتكبير يفتح صفحات أكثر دون تمرير داخلي. اضغط «ملاءمة الصفحة» للعودة إلى مصحف ٦٠٤ صفحات.`
-                  : `إعادة تدفّق ديناميكي (${formatNumber(pageCount, numeralStyle)} صفحة): التصغير يجمع آيات إضافية في الصفحة دون فراغ سفلي. اضغط «ملاءمة الصفحة» للعودة إلى مصحف ٦٠٤ صفحات.`}
+            <ThemedText color="textMuted" align="center" style={styles.settingsHint}>
+              صور المصحف: Quran-Images © 2026 Miftah Fentaw (MIT). أرقام الصفحات والآيات في الصور ثابتة.
             </ThemedText>
           </ScrollView>
         ) : null}

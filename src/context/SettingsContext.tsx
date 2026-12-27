@@ -10,7 +10,6 @@ import React, {
 } from 'react';
 import type {
   LastRead,
-  MushafTextAlign,
   NumeralStyle,
   ReadingBookmark,
   ReadingBookmarkInput,
@@ -26,22 +25,18 @@ import {
 } from '../services/mp3QuranApi';
 import {
   getStoredBookmark,
-  getStoredFontSize,
   getStoredLastRead,
-  getStoredMushafTextAlign,
   getStoredNumeralStyle,
   getStoredRecitersCache,
   getStoredSelectedReciter,
   removeStoredBookmark,
+  removeLegacyReaderPreferences,
   setStoredBookmark,
-  setStoredFontSize,
   setStoredLastRead,
-  setStoredMushafTextAlign,
   setStoredNumeralStyle,
   setStoredRecitersCache,
   setStoredSelectedReciter,
 } from '../services/storageService';
-import { QURAN_FONT_SIZE } from '../theme/typography';
 import { clamp } from '../utils/format';
 import { triggerHaptic } from '../utils/haptics';
 
@@ -51,24 +46,9 @@ export interface LastReadInput {
 }
 
 export interface SettingsContextValue {
-  /* Quran font */
-  fontSize: number;
-  minFontSize: number;
-  maxFontSize: number;
-  canIncreaseFont: boolean;
-  canDecreaseFont: boolean;
-  increaseFontSize: () => void;
-  decreaseFontSize: () => void;
-  /** Restores the fitted (non-zoomed) default Mushaf font size. */
-  resetFontSize: () => void;
-
   /* Numeral style */
   numeralStyle: NumeralStyle;
   setNumeralStyle: (style: NumeralStyle) => void;
-
-  /* Mushaf text alignment */
-  mushafTextAlign: MushafTextAlign;
-  setMushafTextAlign: (align: MushafTextAlign) => void;
 
   /* Last read position */
   lastRead: LastRead | null;
@@ -99,14 +79,8 @@ interface SettingsProviderProps {
 export function SettingsProvider({ children, onReady }: PropsWithChildren<SettingsProviderProps>) {
   const [isReady, setIsReady] = useState(false);
 
-  const [fontSize, setFontSize] = useState<number>(QURAN_FONT_SIZE.default);
-  const fontSizeRef = useRef<number>(QURAN_FONT_SIZE.default);
-
   const [numeralStyle, setNumeralStyleState] = useState<NumeralStyle>('eastern');
   const numeralStyleRef = useRef<NumeralStyle>('eastern');
-
-  const [mushafTextAlign, setMushafTextAlignState] = useState<MushafTextAlign>('justify');
-  const mushafTextAlignRef = useRef<MushafTextAlign>('justify');
 
   const [lastRead, setLastReadState] = useState<LastRead | null>(null);
   const lastReadRef = useRef<LastRead | null>(null);
@@ -133,37 +107,24 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
 
     (async () => {
       const [
-        storedFont,
         storedNumeralStyle,
-        storedTextAlign,
         storedLastRead,
         storedBookmark,
         storedReciter,
         cached,
       ] = await Promise.all([
-        getStoredFontSize(),
         getStoredNumeralStyle(),
-        getStoredMushafTextAlign(),
         getStoredLastRead(),
         getStoredBookmark(),
         getStoredSelectedReciter(),
         getStoredRecitersCache(),
       ]);
       if (cancelled) return;
-
-      if (storedFont !== null) {
-        fontSizeRef.current = storedFont;
-        setFontSize(storedFont);
-      }
+      void removeLegacyReaderPreferences().catch(() => undefined);
 
       if (storedNumeralStyle !== null) {
         numeralStyleRef.current = storedNumeralStyle;
         setNumeralStyleState(storedNumeralStyle);
-      }
-
-      if (storedTextAlign !== null) {
-        mushafTextAlignRef.current = storedTextAlign;
-        setMushafTextAlignState(storedTextAlign);
       }
 
       if (storedLastRead) {
@@ -250,44 +211,11 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   }, [isReady, refreshReciters]);
 
   /* ------------------------------- Actions ------------------------------ */
-  const changeFontSize = useCallback((delta: number) => {
-    const next = clamp(
-      fontSizeRef.current + delta,
-      QURAN_FONT_SIZE.min,
-      QURAN_FONT_SIZE.max,
-    );
-    if (next === fontSizeRef.current) return;
-    fontSizeRef.current = next;
-    setFontSize(next);
-    void setStoredFontSize(next);
-    triggerHaptic('selection');
-  }, []);
-
-  const increaseFontSize = useCallback(() => changeFontSize(QURAN_FONT_SIZE.step), [changeFontSize]);
-  const decreaseFontSize = useCallback(() => changeFontSize(-QURAN_FONT_SIZE.step), [changeFontSize]);
-
-  const resetFontSize = useCallback(() => {
-    const next = QURAN_FONT_SIZE.default;
-    if (fontSizeRef.current === next) return;
-    fontSizeRef.current = next;
-    setFontSize(next);
-    void setStoredFontSize(next);
-    triggerHaptic('selection');
-  }, []);
-
   const setNumeralStyle = useCallback((style: NumeralStyle) => {
     if (numeralStyleRef.current === style) return;
     numeralStyleRef.current = style;
     setNumeralStyleState(style);
     void setStoredNumeralStyle(style);
-    triggerHaptic('selection');
-  }, []);
-
-  const setMushafTextAlign = useCallback((align: MushafTextAlign) => {
-    if (mushafTextAlignRef.current === align) return;
-    mushafTextAlignRef.current = align;
-    setMushafTextAlignState(align);
-    void setStoredMushafTextAlign(align);
     triggerHaptic('selection');
   }, []);
 
@@ -355,18 +283,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
 
   const value = useMemo<SettingsContextValue>(
     () => ({
-      fontSize,
-      minFontSize: QURAN_FONT_SIZE.min,
-      maxFontSize: QURAN_FONT_SIZE.max,
-      canIncreaseFont: fontSize < QURAN_FONT_SIZE.max,
-      canDecreaseFont: fontSize > QURAN_FONT_SIZE.min,
-      increaseFontSize,
-      decreaseFontSize,
-      resetFontSize,
       numeralStyle,
       setNumeralStyle,
-      mushafTextAlign,
-      setMushafTextAlign,
       lastRead,
       setLastRead,
       bookmark,
@@ -381,14 +299,8 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       refreshReciters,
     }),
     [
-      fontSize,
-      increaseFontSize,
-      decreaseFontSize,
-      resetFontSize,
       numeralStyle,
       setNumeralStyle,
-      mushafTextAlign,
-      setMushafTextAlign,
       lastRead,
       setLastRead,
       bookmark,
