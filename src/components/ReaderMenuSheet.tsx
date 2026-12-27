@@ -1230,7 +1230,7 @@ export function ReaderMenuSheet({
               })}
             </View>
             <ThemedText color="textMuted" style={styles.settingsHint}>
-              «مضبوط» يساوي بين طرفي السطر، و«يمين» يترك السطور بطبيعتها.
+              «مضبوط» يساوي بين طرفي السطر، ويعود تلقائياً إلى «يمين» في الصفحات المتباعدة أو الخط الكبير. «يمين» يترك السطور بطبيعتها.
             </ThemedText>
 
             <GroupLabel title="حجم الخط" />

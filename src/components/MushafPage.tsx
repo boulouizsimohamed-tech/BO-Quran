@@ -13,6 +13,8 @@ import {
   getSegmentGap,
   getTextClearance,
   getTextMetrics,
+  normalizeAyahText,
+  resolveMushafTextAlign,
   type MushafPageContent,
   type MushafSegment,
 } from '../utils/mushaf';
@@ -72,7 +74,7 @@ export function getMushafPalette(isDark: boolean): MushafPalette {
       pageBg: '#0B1C1B',
       text: '#F3F0E6',
       gold: '#E2BE55',
-      bismillah: '#E7C66A',
+      bismillah: '#F2D27A',
       outerFrame: '#14B8A6',
       innerFrame: '#D4AF37',
       bannerBg: '#0F3B36',
@@ -87,7 +89,7 @@ export function getMushafPalette(isDark: boolean): MushafPalette {
     pageBg: '#FBF7EC',
     text: '#1C1917',
     gold: '#9A742B',
-    bismillah: '#8A6524',
+    bismillah: '#6F4A12',
     outerFrame: '#0F766E',
     innerFrame: '#B08A3E',
     bannerBg: '#0F766E',
@@ -205,6 +207,14 @@ export const MushafPageItem = memo(function MushafPageItem({
     return getTextMetrics(displayedFont);
   }, [displayedFont, dynamicLineScale, dynamicMode, page?.lineHeight]);
   const textClearance = getTextClearance(displayedFont);
+  const cleanBismillahText = useMemo(() => normalizeAyahText(bismillahText), [bismillahText]);
+  const effectiveTextAlign = useMemo(
+    () =>
+      page
+        ? resolveMushafTextAlign(page, textAlign, displayedFont, contentWidth)
+        : textAlign,
+    [contentWidth, displayedFont, page, textAlign],
+  );
 
   const applyMeasuredHeight = useCallback(
     (height: number) => {
@@ -218,7 +228,7 @@ export const MushafPageItem = memo(function MushafPageItem({
       if (dynamicMode) {
         if (attemptsRef.current >= 5) return;
         const current = dynamicScaleRef.current;
-        const maxScale = 1.05;
+        const maxScale = 1.1;
         const minScale = 0.9;
         let next = current;
         if (height > contentHeight - 1) {
@@ -383,7 +393,11 @@ export const MushafPageItem = memo(function MushafPageItem({
             <View
               style={[
                 styles.bismillahRow,
-                { height: bismillahMetrics.height, marginBottom: bismillahMetrics.gap },
+                {
+                  minHeight: bismillahMetrics.height,
+                  marginBottom: bismillahMetrics.gap,
+                  paddingVertical: bismillahMetrics.paddingVertical,
+                },
               ]}
             >
               <Text
@@ -397,10 +411,11 @@ export const MushafPageItem = memo(function MushafPageItem({
                     color: palette.bismillah,
                     fontSize: bismillahMetrics.size,
                     lineHeight: bismillahMetrics.lineHeight,
+                    includeFontPadding: true,
                   },
                 ]}
               >
-                {bismillahText}
+                {cleanBismillahText}
               </Text>
             </View>
           ) : null}
@@ -414,7 +429,7 @@ export const MushafPageItem = memo(function MushafPageItem({
                 color: palette.text,
                 fontSize: displayedFont,
                 lineHeight,
-                textAlign,
+                textAlign: effectiveTextAlign,
               },
             ]}
           >
@@ -426,14 +441,14 @@ export const MushafPageItem = memo(function MushafPageItem({
     [
       bismillahMetrics,
       bannerMetrics,
-      bismillahText,
+      cleanBismillahText,
       displayedFont,
       dynamicMode,
+      effectiveTextAlign,
       lineHeight,
       numeralStyle,
       palette,
       segmentGap,
-      textAlign,
     ],
   );
 
@@ -710,7 +725,9 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.quran,
     textAlign: 'center',
     writingDirection: 'rtl',
-    includeFontPadding: false,
+    includeFontPadding: true,
+    letterSpacing: 0,
+    opacity: 1,
     width: '100%',
   },
   bookmarkRibbon: {

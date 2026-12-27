@@ -15,6 +15,7 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppErrorBoundary } from './src/components/AppErrorBoundary';
+import SakinaIntro from './src/components/SakinaIntro';
 import { UpdateModal } from './src/components/UpdateModal';
 import { AudioProvider } from './src/context/AudioContext';
 import { QuranProvider } from './src/context/QuranContext';
@@ -58,26 +59,28 @@ interface AppShellProps {
  */
 function AppShell({ ready }: AppShellProps) {
   const { colors, isDark } = useTheme();
+  const [introFinished, setIntroFinished] = useState(false);
   const [startupUpdate, setStartupUpdate] = useState<UpdateInfo | null>(null);
 
+  const handleIntroFirstLayout = useCallback(() => {
+    void hideSplashSafely();
+  }, []);
+  const handleIntroFinish = useCallback(() => setIntroFinished(true), []);
+
+  // Last-resort guard: if the intro layer never reports layout, still reveal
+  // the hydrated app instead of leaving the native splash stuck.
   useEffect(() => {
     if (!ready) return undefined;
-
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      if (cancelled) return;
+    const timer = setTimeout(() => {
       void hideSplashSafely();
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
+    }, 1500);
+    return () => clearTimeout(timer);
   }, [ready]);
 
-  // Silent, 24h-throttled release check. Never blocks or complains offline.
+  // Silent, 24h-throttled release check. Starts only after the intro finishes
+  // so its modal can never interrupt the opening experience.
   useEffect(() => {
-    if (!ready) return undefined;
+    if (!ready || !introFinished) return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       void checkForUpdateOnStartup()
@@ -93,20 +96,26 @@ function AppShell({ ready }: AppShellProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [ready]);
+  }, [introFinished, ready]);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <AppNavigator />
-      <StatusBar style={isDark ? 'light' : 'dark'} />
-      <UpdateModal
-        visible={startupUpdate != null}
-        update={startupUpdate}
-        currentVersion={getCurrentAppVersion()}
-        dismissOnLater
-        onClose={() => setStartupUpdate(null)}
-      />
-    </View>
+    <SakinaIntro
+      ready={ready}
+      onFirstLayout={handleIntroFirstLayout}
+      onFinish={handleIntroFinish}
+    >
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <AppNavigator />
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <UpdateModal
+          visible={introFinished && startupUpdate != null}
+          update={startupUpdate}
+          currentVersion={getCurrentAppVersion()}
+          dismissOnLater
+          onClose={() => setStartupUpdate(null)}
+        />
+      </View>
+    </SakinaIntro>
   );
 }
 

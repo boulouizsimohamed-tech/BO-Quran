@@ -34,6 +34,9 @@ GoogleService-Info.plist
 *.aab
 /android
 /ios
+# Local intro source archive/video (runtime assets live in assets/intro)
+Sakina-Expo.zip
+Sakina-Intro.mp4
 .kotlin/
 android/app/build/
 android/.gradle/

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest">
-    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.1-0F766E?style=for-the-badge&logo=github&logoColor=white" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.2-0F766E?style=for-the-badge&logo=github&logoColor=white" />
   </a>
   <img alt="Android" src="https://img.shields.io/badge/Android-arm64--v8a-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
   <img alt="React Native" src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.1 (~37 MB)</strong></a>
+  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.2 (~37 MB)</strong></a>
 </p>
 
 تطبيق جوال هادئ لقراءة القرآن الكريم والاستماع إليه، مبني بـ **React Native + Expo (SDK 58) + TypeScript**، بواجهة عربية RTL بالكامل، ومصحف عثماني بملء الشاشة يعمل دون اتصال، وتلاوات مباشرة من <code dir="ltr">mp3quran.net</code>.
@@ -65,8 +65,9 @@
 ### مزايا إضافية
 - **دعم الوضع الأفقي (Landscape):** تكيّف تلقائي لجميع الشاشات (الرئيسية، المصحف، المشغّل، الإعدادات، والأوراق السفلية) مع مراعاة الهوامش الآمنة.
 - **خيار «شكل الأرقام» في الإعدادات:** التبديل بين الأرقام العربية (`١ ٢ ٣`) والفرنسية/الغربية (<code dir="ltr">1 2 3</code>) عبر كامل التطبيق (الشارات، عدّاد الآيات، علامات الآيات، الصفحات، الجزء/الحزب، أوقات المشغّل، وأزرار `±10`).
+- **شاشة افتتاح «سكينة»:** مقدمة Lottie هادئة تعمل مرة واحدة عند الإقلاع فوق خلفية زمردية متطابقة مع شاشة البداية، مع احترام تقليل الحركة والوضعين العمودي والأفقي والهوامش الآمنة، ولا تحجب التطبيق إذا تعذّر تشغيلها.
 - بحث فوري في السور بالاسم أو الرقم، وفهرس متحرك للسور الـ 114.
-- شاشة إعدادات تضمّ المظهر، شكل الأرقام، حجم الخط، وبطاقة «عن التطبيق» مع الإهداء وعرض رقم الإصدار ديناميكياً (<code dir="ltr">BO Quran • v1.0.1</code>).
+- شاشة إعدادات تضمّ المظهر، شكل الأرقام، حجم الخط، وبطاقة «عن التطبيق» مع الإهداء وعرض رقم الإصدار ديناميكياً (<code dir="ltr">BO Quran • v1.0.2</code>).
 - **حجم APK خفيف (~37 MB):** تقليص الحجم من ~110 MB إلى ~37.2 MiB عبر استهداف <code dir="ltr">arm64-v8a</code> وتفعيل R8 وتقليص الموارد.
 - مؤثرات لمسية خفيفة وحركات سلسة بـ <code dir="ltr">react-native-reanimated</code>.
 
@@ -80,6 +81,7 @@
 | Expo SDK 58 | البناء، الخطوط، الصوت، شاشة البداية |
 | TypeScript 6 | أنواع صارمة لكل البيانات والخدمات |
 | expo-audio (~58.0.12) | بثّ التلاوات عبر ExoPlayer / Media3، التحكم من شاشة القفل، والسرعة |
+| lottie-react-native (~7.5.0) | مقدمة الافتتاح المتحركة «سكينة» |
 | expo-constants | قراءة رقم الإصدار ديناميكياً من <code dir="ltr">app.json</code> |
 | expo-build-properties | تفعيل R8 وضغط الموارد واستهداف <code dir="ltr">arm64-v8a</code> |
 | react-native-reanimated | الانتقالات والحركات |
@@ -90,7 +92,7 @@
 
 ## التحميل والتثبيت (Android)
 
-1. انتقل إلى صفحة [الإصدارات (Releases)](https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest) وحمّل ملف <code dir="ltr">BO-Quran-v1.0.1.apk</code> (~37 MB).
+1. انتقل إلى صفحة [الإصدارات (Releases)](https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest) وحمّل ملف <code dir="ltr">BO-Quran-v1.0.2.apk</code> (~37 MB).
 2. ثبّته على هاتف Android (موجّه للأجهزة الحديثة بمعمارية <code dir="ltr">arm64-v8a</code>).
 3. إذا كانت لديك نسخة تجريبية أقدم وفشل التحديث، احذفها أولاً ثم ثبّت الإصدار الجديد.
 
@@ -139,7 +141,7 @@ npx eas-cli@latest build --platform android --profile preview
 <div dir="rtl">
 
 - عند أول بناء يسأل EAS عن توليد **Android Keystore**؛ اختر **Yes** ليُنشئه ويحفظه نيابةً عنك. لا تُضف أي مفاتيح توقيع إلى المستودع.
-- يستخدم المشروع إضافة <code dir="ltr">expo-build-properties</code> لتفعيل تصغير الشيفرة (R8) وضغط الموارد في نسخ release مع إبقاء معمارية <code dir="ltr">arm64-v8a</code> فقط، مع قواعد Proguard للحفاظ على وحدات الصوت والخطوط (ليصل الحجم إلى ~37 MB بدلاً من ~110 MB).
+- يستخدم المشروع إضافة <code dir="ltr">expo-build-properties</code> لتفعيل تصغير الشيفرة (R8) وضغط الموارد في نسخ release مع إبقاء معمارية <code dir="ltr">arm64-v8a</code> فقط، مع قواعد Proguard للحفاظ على وحدات الصوت والخطوط وLottie (ليصل الحجم إلى ~37 MB بدلاً من ~110 MB).
 - بعد انتهاء البناء يظهر رابط تنزيل APK (ويمكن عرضه لاحقاً بالأمر <code dir="ltr">npx eas-cli@latest build:list</code>). افتح الرابط من الهاتف أو امسح رمز QR لتثبيت التطبيق، مع السماح بتثبيت التطبيقات من مصادر غير معروفة إن طلب Android ذلك.
 - لبناء نسخة الإنتاج (AAB): <code dir="ltr">npx eas-cli@latest build --platform android --profile production</code>.
 
@@ -177,13 +179,15 @@ npm run build:data
 ├── app.json                      # إعدادات Expo (الأيقونة، شاشة البداية، الصوت بالخلفية، التوجيه، الإصدار)
 ├── eas.json                      # ملفات تعريف EAS Build (preview: APK، production: AAB)
 ├── assets/
-│   ├── icon.png                  # شعار التطبيق (أيقونة + شاشة بداية)
+│   ├── icon.png                  # شعار التطبيق (أيقونة)
 │   ├── quran.json                # نص القرآن الكريم (دون اتصال)
-│   └── fallback-reciters.json    # قائمة القرّاء الاحتياطية
+│   ├── fallback-reciters.json    # قائمة القرّاء الاحتياطية
+│   └── intro/                    # مقدمة «سكينة» (Sakina.json + first-frame.png)
 ├── scripts/
 │   └── build-data.mjs            # توليد ملفات البيانات من المصادر الخارجية
 └── src/
     ├── components/               # مكوّنات الواجهة
+    │   ├── SakinaIntro.tsx       # مقدمة الافتتاح المتحركة مع حماية من الفشل
     │   ├── MushafPage.tsx        # عرض صفحة المصحف المؤطّرة واللافتة والبسملة والترقيم الديناميكي
     │   ├── ReaderMenuSheet.tsx   # قائمة القارئ (السور، الصفحات، الأجزاء، الأحزاب، العلامة، الصوت، الإعدادات)
     │   ├── TafsirModal.tsx       # نافذة التفسير الميسّر لآيات الصفحة الحالية
@@ -227,7 +231,7 @@ npm run build:data
 
 - **الاتجاه RTL:** لا يُستخدم <code dir="ltr">I18nManager.forceRTL</code>؛ بل أنماط صريحة (<code dir="ltr">row-reverse</code>، <code dir="ltr">textAlign: 'right'</code>، <code dir="ltr">writingDirection: 'rtl'</code>) لضمان سلوك متسق على كل المنصات. أمّا شريط تقدّم الصوت في المشغّل فيُضبط صراحةً على <code dir="ltr">LTR</code> لمنع عكس موضع المؤشر أو تعطّل السحب على Android.
 - **التوجيه (Orientation):** التطبيق يدعم الوضعين العمودي والأفقي (<code dir="ltr">"orientation": "default"</code>) مع تكيّف الواجهات عبر <code dir="ltr">useWindowDimensions</code> والهوامش الآمنة.
-- **الهوية والإصدار:** اسم التطبيق **BO Quran**، وأيقونته وشاشة بدايته تستخدمان الشعار <code dir="ltr">assets/icon.png</code> على خلفية زمردية داكنة <code dir="ltr">#063D38</code>، ويُقرأ رقم الإصدار (<code dir="ltr">v1.0.1</code>) ديناميكياً في الواجهة عبر <code dir="ltr">expo-constants</code>.
+- **الهوية والإصدار:** اسم التطبيق **BO Quran**، وأيقونته تستخدم الشعار <code dir="ltr">assets/icon.png</code> على خلفية زمردية داكنة <code dir="ltr">#063D38</code>، وشاشة البداية الأصلية تستخدم الإطار الأول للمقدمة <code dir="ltr">assets/intro/first-frame.png</code> (بعرض 64) لتتصل بسلاسة مع مقدمة «سكينة»، ويُقرأ رقم الإصدار (<code dir="ltr">v1.0.2</code>) ديناميكياً في الواجهة عبر <code dir="ltr">expo-constants</code>.
 - **الصوت:** يستخدم المشروع <code dir="ltr">expo-audio</code> (<code dir="ltr">~58.0.12</code>) المتوافق مع React Native 0.88 وExpo SDK 58، مع دعم الوضع الصامت والتشغيل في الخلفية والتحكم من شاشة القفل، ودون طلب إذن الميكروفون لأنه غير مستخدم.
 - **حجم الـ APK:** استهداف معمارية <code dir="ltr">arm64-v8a</code> مع تفعيل R8 وتقليص الموارد خفّض حجم ملف APK من ~110 MB إلى ~37.2 MiB (مخصص للأجهزة الحديثة 64-bit).
 - **الاستقرار عند بدء التشغيل:** تُخفى شاشة البداية دائماً بعد جهوزية الخطوط والإعدادات (مع مؤقّت احتياطي)، وتُستبدل الخطوط بخطوط النظام عند فشل تحميلها، ويُغلّف جذر التطبيق بـ <code dir="ltr">AppErrorBoundary</code> يعرض الخطأ وإعادة المحاولة بدلاً من الإغلاق الصامت. ملاحظة: أخطاء المكتبات الأصلية قبل تشغيل JavaScript لا تستطيع أي حدود أخطاء JS التقاطها.

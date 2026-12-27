@@ -4,8 +4,8 @@ import {
   MUSHAF_PAGE_JUZ,
   MUSHAF_PAGE_START_KEYS,
 } from '../data/mushafMeta';
-import { QURAN_LINE_HEIGHT_RATIO } from '../theme';
-import type { QuranData, Surah } from '../types';
+import { QURAN_FONT_SIZE, QURAN_LINE_HEIGHT_RATIO } from '../theme';
+import type { MushafTextAlign, QuranData, Surah } from '../types';
 import { clamp, formatNumber } from './format';
 import type { NumeralStyle } from '../types';
 
@@ -247,7 +247,31 @@ export const CONTAINER_SAFETY = 0.985;
  * full line or adding unnecessary space at the top of the page.
  */
 export const TEXT_TOP_CLEARANCE_EM = 0.4;
-export const TEXT_BOTTOM_CLEARANCE_EM = 0.72;
+export const TEXT_BOTTOM_CLEARANCE_EM = 0.48;
+
+/**
+ * At small reader sizes Android's glyph advances/hinting pack slightly more
+ * words per line than the em-based estimator predicts. A small width
+ * calibration keeps pagination from stopping roughly a line short.
+ */
+const SMALL_FONT_WIDTH_BOOST = 0.05;
+
+/** Calibration factor applied to the estimated usable line width. */
+export function getSmallFontWidthFactor(fontSize: number): number {
+  if (fontSize >= QURAN_FONT_SIZE.default) return 1;
+  const span = Math.max(1, QURAN_FONT_SIZE.default - QURAN_FONT_SIZE.min);
+  const ratio = clamp((QURAN_FONT_SIZE.default - fontSize) / span, 0, 1);
+  return 1 + SMALL_FONT_WIDTH_BOOST * ratio;
+}
+
+/** Usable line width in em after container safety and small-font calibration. */
+export function getUsableWidthEm(width: number, fontSize: number): number {
+  const safeFont = Math.max(1, fontSize);
+  return Math.max(
+    3,
+    (Math.max(1, width) * CONTAINER_SAFETY * getSmallFontWidthFactor(safeFont)) / safeFont,
+  );
+}
 
 /** Zero-width combining tashkeel/Quranic marks and invisible controls. */
 const DIACRITIC_RE =
@@ -262,11 +286,15 @@ const MEDIUM_LETTERS = new Set([
 const WIDE_LETTERS = new Set(['س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ']);
 
 /**
- * Collapses repeated whitespace and trims an ayah so Android never stretches
- * doubled spaces inside a justified line.
+ * Collapses repeated whitespace (including NBSP), trims an ayah, and attaches
+ * Quranic waqf/pause marks to the word they follow so Android never stretches
+ * a space before them or leaves a mark orphaned at a line start.
  */
 export function normalizeAyahText(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return text
+    .replace(/[\s\u00A0]+/g, ' ')
+    .replace(/ +(?=[\u06D6-\u06DC\u06DF-\u06E8\u06EA-\u06ED\u08D3-\u08FF])/g, '')
+    .trim();
 }
 
 /** Extra top/bottom padding (px) that keeps tashkeel clear of the frame. */
@@ -279,8 +307,11 @@ export function getTextClearance(fontSize: number): { top: number; bottom: numbe
 }
 
 function charWidthEm(char: string): number {
+  // Rub-el-hizb, end-of-ayah and sajdah symbols occupy real glyph width even
+  // though they live in the Quranic-marks Unicode block.
+  if (char === '\u06DD' || char === '\u06DE' || char === '\u06E9') return 0.55;
   if (DIACRITIC_RE.test(char)) return 0;
-  if (char === ' ') return SPACE_WIDTH_EM;
+  if (char === ' ' || char === '\u00A0') return SPACE_WIDTH_EM;
   if (char === '،' || char === '؛' || char === '؟' || char === '.' || char === ':' || char === '!') {
     return 0.24;
   }
@@ -365,15 +396,26 @@ export function getBannerMetrics(fontSize: number): BannerMetrics {
 export interface BismillahMetrics {
   size: number;
   lineHeight: number;
+  paddingVertical: number;
   height: number;
   gap: number;
 }
 
 export function getBismillahMetrics(fontSize: number): BismillahMetrics {
-  const size = clamp(Math.round(fontSize * 0.82), 15, 30);
-  const lineHeight = Math.round(size * 1.6);
-  const gap = clamp(Math.round(fontSize * 0.18), 2, 7);
-  return { size, lineHeight, height: lineHeight, gap };
+  const size = clamp(Math.round(fontSize * 0.9), 16, 34);
+  // Generous line box + vertical padding + includeFontPadding on the Text
+  // keep Amiri Quran's tall basmala marks (and Android font padding) fully
+  // visible instead of clipping or fading at the row edge.
+  const lineHeight = Math.round(size * 2.2);
+  const paddingVertical = clamp(Math.round(size * 0.3), 6, 10);
+  const gap = clamp(Math.round(fontSize * 0.16), 2, 6);
+  return {
+    size,
+    lineHeight,
+    paddingVertical,
+    height: lineHeight + paddingVertical * 2,
+    gap,
+  };
 }
 
 export function getSegmentGap(fontSize: number): number {
@@ -382,8 +424,7 @@ export function getSegmentGap(fontSize: number): number {
 
 function estimateLineCount(tokens: MushafToken[], fontSize: number, width: number): number {
   if (tokens.length === 0) return 0;
-  const safeFont = Math.max(1, fontSize);
-  const usableWidthEm = Math.max(3, (Math.max(1, width) * CONTAINER_SAFETY) / safeFont);
+  const usableWidthEm = getUsableWidthEm(width, fontSize);
 
   // An ayah marker is glued to its preceding word with a non-breaking space,
   // so merge it into that word's chunk before measuring line breaks.
@@ -413,6 +454,41 @@ function estimateLineCount(tokens: MushafToken[], fontSize: number, width: numbe
     }
   }
   return lines;
+}
+
+/** Below this average, justification stretches sparse lines too much. */
+export const JUSTIFY_MIN_AVERAGE_WORDS_PER_LINE = 6;
+/** If the font is large relative to the line width, justify gaps become huge. */
+export const JUSTIFY_MAX_FONT_TO_WIDTH_RATIO = 0.115;
+
+/**
+ * Resolves the user's alignment choice for one page. Justification is kept
+ * for dense pages, and gracefully falls back to natural right alignment when
+ * a page has sparse lines or the font is too large for the available width.
+ */
+export function resolveMushafTextAlign(
+  page: MushafPageContent,
+  requestedAlign: MushafTextAlign,
+  fontSize: number,
+  width: number,
+): MushafTextAlign {
+  if (requestedAlign !== 'justify') return requestedAlign;
+  const safeWidth = Math.max(1, width);
+  const safeFont = Math.max(1, fontSize);
+  if (safeFont / safeWidth > JUSTIFY_MAX_FONT_TO_WIDTH_RATIO) return 'right';
+
+  let words = 0;
+  let lines = 0;
+  for (const segment of page.segments) {
+    const tokens = buildSegmentTokens(segment);
+    if (tokens.length === 0) continue;
+    for (const token of tokens) {
+      if (token.kind === 'word') words += 1;
+    }
+    lines += estimateLineCount(tokens, safeFont, safeWidth);
+  }
+  if (lines === 0) return 'right';
+  return words / lines >= JUSTIFY_MIN_AVERAGE_WORDS_PER_LINE ? 'justify' : 'right';
 }
 
 export interface MushafPageLayout {
