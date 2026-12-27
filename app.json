@@ -19,7 +19,6 @@
     },
     "android": {
       "package": "com.boulouiz.boquran",
-      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#063D38",
         "foregroundImage": "./assets/icon.png"
@@ -69,7 +68,8 @@
           }
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withBlurViewRepo.js"
     ],
     "extra": {
       "eas": {
