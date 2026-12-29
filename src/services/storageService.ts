@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   mushafTextAlign: `${PREFIX}mushaf-text-align`,
   lastRead: `${PREFIX}last-read`,
   bookmark: `${PREFIX}bookmark`,
+  readingBookmarks: 'sakinah:v2:reading-bookmarks',
   selectedReciter: `${PREFIX}selected-reciter`,
   recitersCache: `${PREFIX}reciters-cache`,
 } as const;

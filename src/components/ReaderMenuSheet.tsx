@@ -229,7 +229,7 @@ export function ReaderMenuSheet({
   const {
     numeralStyle,
     setNumeralStyle,
-    bookmark,
+    bookmarks,
     reciter,
   } = useSettings();
   const audio = useAudioState();
@@ -552,16 +552,7 @@ export function ReaderMenuSheet({
         : 'تنتقل التلاوة تلقائيًا إلى السورة التالية.';
 
   /* ------------------------------ Bookmark -------------------------------- */
-  const bookmarkedSurahName =
-    bookmark != null
-      ? (surahs.find((item) => item.number === bookmark.surahNumber)?.name ?? '')
-      : '';
-  const bookmarkHint = bookmark
-    ? `الانتقال إلى ${bookmarkedSurahName ? `سورة ${bookmarkedSurahName} • ` : ''}الآية ${formatNumber(
-        bookmark.ayahNumber,
-        numeralStyle,
-      )}${dynamicMode ? ` • ص. مصحف ${formatNumber(bookmark.pageNumber, numeralStyle)}` : ''}`
-    : 'لا توجد علامة محفوظة بعد';
+  const bookmarkHint = bookmarks.length ? `${formatNumber(bookmarks.length, numeralStyle)} من ${formatNumber(10, numeralStyle)} علامات محفوظة • فتح وإدارة العلامات` : 'لا توجد علامات محفوظة بعد';
 
   /* ------------------------------- Header --------------------------------- */
   const pageTitleSuffix = page ? ` • الصفحة ${formatNumber(currentPageNumber, numeralStyle)}` : '';
@@ -707,19 +698,16 @@ export function ReaderMenuSheet({
             />
             <MenuRow
               icon={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-              title="حفظ علامة"
+              title="حفظ موضع القراءة"
               hint={
                 isBookmarked
                   ? `العلامة محفوظة على الصفحة ${formatNumber(
                       currentPageNumber,
                       numeralStyle,
-                    )} — اضغط للتحديث`
+                    )} — إدارة العلامات`
                   : `حفظ العلامة على الصفحة ${formatNumber(currentPageNumber, numeralStyle)}`
               }
-              onPress={() => {
-                onSaveBookmark();
-                requestClose();
-              }}
+              onPress={() => closeThen(onSaveBookmark)}
               gold
               trailing={
                 isBookmarked ? (
@@ -736,14 +724,10 @@ export function ReaderMenuSheet({
             />
             <MenuRow
               icon="locate-outline"
-              title="انتقل للعلامة"
+              title="علامات القراءة"
               hint={bookmarkHint}
-              onPress={() => {
-                onGoToBookmark();
-                requestClose();
-              }}
-              disabled={!bookmark}
-              trailingIcon={bookmark ? 'chevron-back' : undefined}
+              onPress={() => closeThen(onGoToBookmark)}
+              trailingIcon="chevron-back"
             />
 
             <GroupLabel title="الاستماع والتدبّر" />

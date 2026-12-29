@@ -14,6 +14,8 @@ import { layout, useTheme } from '../theme';
 import { formatNumber } from '../utils/format';
 import { MUSHAF_PAGE_COUNT, buildMushafPage, getPageIndexForVerse, resolveMushafPageIndex, type MushafPageContent } from '../utils/mushaf';
 import { MushafPageItem } from '../components/MushafPage';
+import { ReadingBookmark } from '../components/ReadingBookmark';
+import { bookmarkPageIndex, type BookmarkLocation } from '../utils/readingBookmarks';
 import { removeDownloadedMushafImages } from '../services/readerMigration';
 
 export interface ReadingScreenProps {
@@ -31,7 +33,7 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const { data } = useQuran();
-  const { numeralStyle, bookmark, setBookmark, clearBookmark, setLastRead } = useSettings();
+  const { numeralStyle, bookmarks, setLastRead } = useSettings();
   const audio = useAudioState();
   const miniPlayerReserve = audio.currentSurahNumber != null && audio.status !== 'idle'
     ? (width > height ? layout.miniPlayerCompactHeight : layout.miniPlayerHeight) + layout.miniPlayerOffset + 8
@@ -55,6 +57,8 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
   const routeRef = useRef(`${surahNumber}:${startAyah}:${startPageIndex ?? ''}`);
   const [overlayVisible, setOverlayVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
+  const [bookmarksVisible, setBookmarksVisible] = useState(false);
+  const openBookmarks = useCallback(() => { setOverlayVisible(false); setBookmarksVisible(true); }, []);
   const [tafsirVisible, setTafsirVisible] = useState(false);
   const [duaVisible, setDuaVisible] = useState(false);
   // Migration is local and never gates opening the bundled Quran text.
@@ -103,12 +107,13 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
     if (pages.length) commitRef.current(indexRef.current);
   }, [pages.length]);
 
-  const bookmarkedIndex = bookmark ? resolveMushafPageIndex(bookmark.surahNumber, bookmark.ayahNumber, bookmark.pageIndex) : -1;
-  const isBookmarked = currentIndex === bookmarkedIndex;
-  const saveBookmark = useCallback(() => {
-    if (!page) return;
-    setBookmark({ surahNumber: page.firstSurah.number, ayahNumber: page.firstAyah, pageIndex: currentIndex, pageNumber: currentIndex + 1 });
-  }, [page, currentIndex, setBookmark]);
+  const bookmarkedPages = useMemo(() => new Set(bookmarks.map(bookmarkPageIndex)), [bookmarks]);
+  const isBookmarked = bookmarkedPages.has(currentIndex);
+  // No exact ayah selection exists in this page reader. Persist an honest
+  // page anchor instead of presenting the page's first verse as a selection.
+  const currentBookmarkLocation = useMemo<BookmarkLocation>(() => ({
+    kind: 'page', surahNumber: page?.firstSurah.number ?? surahNumber, pageNumber: currentIndex + 1,
+  }), [page, surahNumber, currentIndex]);
   const openAudio = useCallback(() => {
     if (!page) return;
     if (audio.currentSurahNumber !== page.firstSurah.number || audio.status === 'idle') void audio.playSurah(page.firstSurah.number);
@@ -118,9 +123,9 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
     <MushafPageItem page={item} pageWidth={width} pageHeight={height}
       insets={{ ...insets, bottom: insets.bottom + miniPlayerReserve }}
       numeralStyle={numeralStyle}
-      isBookmarked={item.pageIndex === bookmarkedIndex}
+      isBookmarked={bookmarkedPages.has(item.pageIndex)} onOpenBookmarks={openBookmarks}
       onToggleOverlay={() => setOverlayVisible((visible) => !visible)} />
-  ), [width, height, insets, miniPlayerReserve, numeralStyle, bookmarkedIndex]);
+  ), [width, height, insets, miniPlayerReserve, numeralStyle, bookmarkedPages, openBookmarks]);
 
   if (!data || pages.length !== MUSHAF_PAGE_COUNT) {
     return <View style={[styles.gate, { backgroundColor: colors.background }]}><ThemedText align="center">تعذّر تحميل بيانات المصحف.</ThemedText><PressableScale onPress={onBack}><ThemedText align="center">العودة</ThemedText></PressableScale></View>;
@@ -147,7 +152,7 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
         <View style={[styles.topBar, { top: insets.top + 6, backgroundColor: colors.surface }]}>
           <PressableScale onPress={onBack} accessibilityLabel="العودة" style={styles.icon}><Ionicons name="arrow-forward" size={22} color={colors.text} /></PressableScale>
           <ThemedText numberOfLines={1} style={styles.title}>سورة {page.firstSurah.name} • الجزء {formatNumber(page.juz, numeralStyle)}</ThemedText>
-          <PressableScale onPress={() => isBookmarked ? clearBookmark() : saveBookmark()} accessibilityLabel={isBookmarked ? 'إزالة علامة التوقف' : 'حفظ علامة التوقف'} style={styles.icon}><Ionicons name={isBookmarked ? 'bookmark' : 'bookmark-outline'} size={21} color={colors.text} /></PressableScale>
+          <PressableScale onPress={openBookmarks} accessibilityLabel="إدارة علامات القراءة" style={styles.icon}><Ionicons name={isBookmarked ? 'bookmark' : 'bookmark-outline'} size={21} color={colors.text} /></PressableScale>
           <PressableScale onPress={openAudio} accessibilityLabel="التلاوة" style={styles.icon}><Ionicons name="headset-outline" size={21} color={colors.text} /></PressableScale>
           <PressableScale onPress={() => { setOverlayVisible(false); setMenuVisible(true); }} accessibilityLabel="قائمة المصحف" style={styles.icon}><Ionicons name="menu" size={22} color={colors.text} /></PressableScale>
         </View>
@@ -159,10 +164,12 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
       </> : null}
       <ReaderMenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} page={page} pageCount={MUSHAF_PAGE_COUNT}
         dynamicMode={false} resolveVersePageIndex={getPageIndexForVerse} resolveMushafPageToActivePage={(number) => number - 1}
-        isBookmarked={isBookmarked} onSaveBookmark={saveBookmark}
-        onGoToBookmark={() => { if (bookmarkedIndex >= 0) jump(bookmarkedIndex); }}
+        isBookmarked={isBookmarked} onSaveBookmark={openBookmarks}
+        onGoToBookmark={openBookmarks}
         onJumpToPage={jump} onOpenTafsir={() => setTafsirVisible(true)}
         onOpenDua={() => setDuaVisible(true)} onOpenPlayer={onOpenPlayer} />
+      <ReadingBookmark visible={bookmarksVisible} currentLocation={currentBookmarkLocation}
+        onClose={() => setBookmarksVisible(false)} onJump={(item) => jump(bookmarkPageIndex(item))} />
       <TafsirModal visible={tafsirVisible} onClose={() => setTafsirVisible(false)} page={page} />
       <DuaKhatmModal visible={duaVisible} onClose={() => setDuaVisible(false)} />
     </View>

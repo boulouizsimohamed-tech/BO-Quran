@@ -12,7 +12,6 @@ import type {
   LastRead,
   NumeralStyle,
   ReadingBookmark,
-  ReadingBookmarkInput,
   Reciter,
   ReciterSource,
 } from '../types';
@@ -24,21 +23,26 @@ import {
   ReciterApiError,
 } from '../services/mp3QuranApi';
 import {
-  getStoredBookmark,
   getStoredLastRead,
   getStoredNumeralStyle,
   getStoredRecitersCache,
   getStoredSelectedReciter,
-  removeStoredBookmark,
   removeLegacyReaderPreferences,
-  setStoredBookmark,
   setStoredLastRead,
   setStoredNumeralStyle,
   setStoredRecitersCache,
   setStoredSelectedReciter,
 } from '../services/storageService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createBookmarkRepository } from '../services/bookmarkRepository';
+import {
+  bookmarkPageIndex, createReadingBookmark, renameReadingBookmark, moveReadingBookmark, deleteReadingBookmark,
+  type BookmarkLocation, type ReadingBookmarkEntry,
+} from '../utils/readingBookmarks';
 import { clamp } from '../utils/format';
 import { triggerHaptic } from '../utils/haptics';
+
+const bookmarkRepository = createBookmarkRepository(AsyncStorage);
 
 export interface LastReadInput {
   surahNumber: number;
@@ -56,8 +60,13 @@ export interface SettingsContextValue {
 
   /* Bookmark ribbon */
   bookmark: ReadingBookmark | null;
-  setBookmark: (entry: ReadingBookmarkInput) => void;
-  clearBookmark: () => void;
+  bookmarks: readonly ReadingBookmarkEntry[];
+  bookmarksError: string | null;
+  addReadingBookmark: (location: BookmarkLocation, name: string) => Promise<void>;
+  renameBookmark: (id: string, name: string) => Promise<void>;
+  updateBookmarkLocation: (id: string, location: BookmarkLocation) => Promise<void>;
+  deleteBookmark: (id: string) => Promise<void>;
+  retryBookmarks: () => Promise<void>;
 
   /* Reciters */
   reciter: Reciter;
@@ -85,8 +94,19 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
   const [lastRead, setLastReadState] = useState<LastRead | null>(null);
   const lastReadRef = useRef<LastRead | null>(null);
 
-  const [bookmark, setBookmarkState] = useState<ReadingBookmark | null>(null);
-  const bookmarkRef = useRef<ReadingBookmark | null>(null);
+  const [bookmarks, setBookmarks] = useState<ReadingBookmarkEntry[]>([]);
+  const bookmarksRef = useRef<ReadingBookmarkEntry[]>([]);
+  const [bookmarksError, setBookmarksError] = useState<string | null>(null);
+  const bookmarksErrorRef = useRef<string | null>(null);
+  const bookmarkWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  // Compatibility for the existing Continue Reading card: only genuine saved
+  // verse anchors are exposed; page-only bookmarks never invent an ayah.
+  const bookmark = useMemo<ReadingBookmark | null>(() => {
+    const verse = [...bookmarks].filter((item) => item.kind === 'verse').sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (!verse || verse.kind !== 'verse') return null;
+    const pageIndex = bookmarkPageIndex(verse);
+    return { surahNumber: verse.surahNumber, ayahNumber: verse.ayahNumber, pageIndex, pageNumber: pageIndex + 1, updatedAt: verse.updatedAt };
+  }, [bookmarks]);
 
   const initialFallback = useMemo(() => getFallbackReciters(), []);
   const [reciters, setReciters] = useState<Reciter[]>(initialFallback);
@@ -109,13 +129,15 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       const [
         storedNumeralStyle,
         storedLastRead,
-        storedBookmark,
+        storedBookmarks,
         storedReciter,
         cached,
       ] = await Promise.all([
         getStoredNumeralStyle(),
         getStoredLastRead(),
-        getStoredBookmark(),
+        bookmarkRepository.load().then((items) => ({ items, error: null as string | null })).catch(() => ({
+          items: [] as ReadingBookmarkEntry[], error: 'تعذّر قراءة العلامات المحفوظة. أعد المحاولة؛ بياناتك لم تتغيّر.',
+        })),
         getStoredSelectedReciter(),
         getStoredRecitersCache(),
       ]);
@@ -132,10 +154,10 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
         setLastReadState(storedLastRead);
       }
 
-      if (storedBookmark) {
-        bookmarkRef.current = storedBookmark;
-        setBookmarkState(storedBookmark);
-      }
+      bookmarksRef.current = storedBookmarks.items;
+      setBookmarks(storedBookmarks.items);
+      bookmarksErrorRef.current = storedBookmarks.error;
+      setBookmarksError(storedBookmarks.error);
 
       const cachedReciters = cached?.reciters?.length ? cached.reciters : [];
       const list = cachedReciters.length > 0 ? cachedReciters : getFallbackReciters();
@@ -236,38 +258,34 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
     void setStoredLastRead(next);
   }, []);
 
-  const setBookmark = useCallback((entry: ReadingBookmarkInput) => {
-    const surahNumber = clamp(Math.round(entry.surahNumber), 1, 114);
-    const ayahNumber = Math.max(1, Math.round(entry.ayahNumber));
-    const pageIndex = Math.max(0, Math.round(entry.pageIndex));
-    const pageNumber = Math.max(1, Math.round(entry.pageNumber));
-    const previous = bookmarkRef.current;
-    if (
-      previous &&
-      previous.surahNumber === surahNumber &&
-      previous.ayahNumber === ayahNumber &&
-      previous.pageIndex === pageIndex &&
-      previous.pageNumber === pageNumber
-    ) {
-      return;
-    }
-    const next: ReadingBookmark = {
-      surahNumber,
-      ayahNumber,
-      pageIndex,
-      pageNumber,
-      updatedAt: Date.now(),
-    };
-    bookmarkRef.current = next;
-    setBookmarkState(next);
-    void setStoredBookmark(next);
+  const mutateBookmarks = useCallback((update: (items: readonly ReadingBookmarkEntry[]) => ReadingBookmarkEntry[]) => {
+    const operation = bookmarkWriteQueue.current.then(async () => {
+      if (bookmarksErrorRef.current) throw new Error(bookmarksErrorRef.current);
+      const next = update(bookmarksRef.current);
+      try { await bookmarkRepository.save(next); }
+      catch { throw new Error('تعذّر حفظ التغيير على الجهاز. أعد المحاولة؛ علامتك السابقة محفوظة.'); }
+      bookmarksRef.current = next;
+      setBookmarks(next);
+    });
+    bookmarkWriteQueue.current = operation.catch(() => undefined);
+    return operation;
   }, []);
-
-  const clearBookmark = useCallback(() => {
-    if (!bookmarkRef.current) return;
-    bookmarkRef.current = null;
-    setBookmarkState(null);
-    void removeStoredBookmark();
+  const addReadingBookmark = useCallback((location: BookmarkLocation, name: string) =>
+    mutateBookmarks((items) => createReadingBookmark(items, location, name)), [mutateBookmarks]);
+  const renameBookmark = useCallback((id: string, name: string) =>
+    mutateBookmarks((items) => renameReadingBookmark(items, id, name)), [mutateBookmarks]);
+  const updateBookmarkLocation = useCallback((id: string, location: BookmarkLocation) =>
+    mutateBookmarks((items) => moveReadingBookmark(items, id, location)), [mutateBookmarks]);
+  const deleteBookmark = useCallback((id: string) =>
+    mutateBookmarks((items) => deleteReadingBookmark(items, id)), [mutateBookmarks]);
+  const retryBookmarks = useCallback(async () => {
+    try {
+      const items = await bookmarkRepository.load();
+      bookmarksRef.current = items;
+      setBookmarks(items);
+      bookmarksErrorRef.current = null;
+      setBookmarksError(null);
+    } catch { throw new Error('تعذّر قراءة العلامات. أعد المحاولة لاحقاً؛ بياناتك الأصلية محفوظة.'); }
   }, []);
 
   const selectReciter = useCallback((next: Reciter) => {
@@ -288,8 +306,7 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       lastRead,
       setLastRead,
       bookmark,
-      setBookmark,
-      clearBookmark,
+      bookmarks, bookmarksError, addReadingBookmark, renameBookmark, updateBookmarkLocation, deleteBookmark, retryBookmarks,
       reciter,
       reciters,
       reciterSource,
@@ -304,8 +321,7 @@ export function SettingsProvider({ children, onReady }: PropsWithChildren<Settin
       lastRead,
       setLastRead,
       bookmark,
-      setBookmark,
-      clearBookmark,
+      bookmarks, bookmarksError, addReadingBookmark, renameBookmark, updateBookmarkLocation, deleteBookmark, retryBookmarks,
       reciter,
       reciters,
       reciterSource,

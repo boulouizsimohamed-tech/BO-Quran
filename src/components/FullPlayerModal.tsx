@@ -54,7 +54,7 @@ import { StarMark } from './Ornament';
 import { PressableScale } from './PressableScale';
 import { SeekBar } from './SeekBar';
 import { ThemedText } from './ThemedText';
-import { CalligraphicSurahName } from './CalligraphicSurahName';
+import { SurahCalligraphyAvatar } from './SurahCalligraphyAvatar';
 
 export interface FullPlayerModalProps {
   visible: boolean;
@@ -353,11 +353,8 @@ export function FullPlayerModal({
                       filledCenter={false}
                     />
                   </View>
-                  <CalligraphicSurahName
-                    name={surah.name}
-                    width={Math.max(90, medallionSize * 0.64)}
-                    height={Math.max(60, medallionSize * 0.35)}
-                  />
+                  <SurahCalligraphyAvatar surahId={surah.number} name={surah.name}
+                    size={Math.min(150, medallionSize * 0.76)} />
                 </Animated.View>
               </View>
             </View>

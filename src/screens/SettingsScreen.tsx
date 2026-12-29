@@ -667,6 +667,13 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
             <ThemedText color="accent" align="center">{showQuranLicense ? 'إخفاء ترخيص الخط' : 'عرض ترخيص الخط المحفوظ داخل التطبيق'}</ThemedText>
           </PressableScale>
           {showQuranLicense ? <ThemedText color="textMuted" style={{ fontSize: 11, lineHeight: 17, textAlign: 'left', writingDirection: 'ltr' }}>{QURAN_FONT_LICENSE}</ThemedText> : null}
+          <ThemedText color="textMuted" align="center">
+            خط أسماء السور: Surah name fonts v4 — QUL، من Tarteel والمساهمين، بترخيص CC BY 4.0. حُوّلت الأسماء إلى مسارات SVG داخل التطبيق.
+          </ThemedText>
+          <PressableScale accessibilityRole="link" accessibilityLabel="مصدر وترخيص زخارف أسماء السور"
+            onPress={() => { void Linking.openURL('https://qul.tarteel.ai/resources/font/surah-name-fonts-v4?tab=licence').catch(() => undefined); }}>
+            <ThemedText color="accent" align="center">Surah name fonts v4 — المصدر وترخيص CC BY 4.0</ThemedText>
+          </PressableScale>
         </AnimatedSurface>
         </View>
       </ScrollView>

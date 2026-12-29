@@ -7,6 +7,7 @@ import type { NumeralStyle } from '../types';
 import { formatNumber } from '../utils/format';
 import type { MushafPageContent } from '../utils/mushaf';
 import { getMushafRows, MUSHAF_EDITION, type MushafRow } from '../utils/mushafLines';
+import { BookmarkRibbon } from './ReadingBookmark';
 
 export interface MushafPalette {
   pageBg: string;
@@ -68,6 +69,7 @@ interface PageProps {
   numeralStyle: NumeralStyle;
   isBookmarked: boolean;
   onToggleOverlay: () => void;
+  onOpenBookmarks: () => void;
 }
 
 const REFERENCE_FONT = 32;
@@ -167,7 +169,7 @@ function FixedPageRows({ rows, width, height, pageIndex, palette, onFallback }: 
 }
 
 /** Local text and predefined rows from the same official Hafs edition. */
-export const MushafPageItem = memo(function MushafPageItem({ page, pageWidth, pageHeight, insets, numeralStyle, isBookmarked, onToggleOverlay }: PageProps) {
+export const MushafPageItem = memo(function MushafPageItem({ page, pageWidth, pageHeight, insets, numeralStyle, isBookmarked, onToggleOverlay, onOpenBookmarks }: PageProps) {
   const { isDark } = useTheme();
   const { data } = useQuran();
   const palette = getMushafPalette(isDark);
@@ -181,7 +183,7 @@ export const MushafPageItem = memo(function MushafPageItem({ page, pageWidth, pa
       <View style={styles.meta}>
         <Text allowFontScaling={false} numberOfLines={1} style={[styles.metaText, { color: palette.text, flex: 1 }]}>سورة {page.firstSurah.name}</Text>
         <Text allowFontScaling={false} style={[styles.metaText, { color: palette.gold }]}>الجزء {formatNumber(page.juz, numeralStyle)}</Text>
-        {isBookmarked ? <Text style={{ color: palette.gold }}>◆</Text> : null}
+        <BookmarkRibbon saved={isBookmarked} onPress={onOpenBookmarks} />
       </View>
       <Pressable onPress={onToggleOverlay} accessible={false} style={styles.viewport}
         onLayout={({ nativeEvent: { layout } }) => setBox((old) =>
