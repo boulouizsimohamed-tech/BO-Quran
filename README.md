@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest">
-    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.2-0F766E?style=for-the-badge&logo=github&logoColor=white" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.3-0F766E?style=for-the-badge&logo=github&logoColor=white" />
   </a>
   <img alt="Android" src="https://img.shields.io/badge/Android-arm64--v8a-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
   <img alt="React Native" src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.2 (~37 MB)</strong></a>
+  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.3 (~37 MB)</strong></a>
 </p>
 
 تطبيق جوال هادئ لقراءة القرآن الكريم والاستماع إليه، مبني بـ **React Native + Expo (SDK 58) + TypeScript**، بواجهة عربية RTL بالكامل، ومصحف عثماني بملء الشاشة يعمل دون اتصال، وتلاوات مباشرة من <code dir="ltr">mp3quran.net</code>.
