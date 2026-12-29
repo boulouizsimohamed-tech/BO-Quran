@@ -40,6 +40,7 @@ const SPLASH_READY_TIMEOUT_MS = 4000;
 const SILENT_UPDATE_CHECK_DELAY_MS = 1600;
 
 const FONT_MAP = {
+  KFGQPCHafs: require('./assets/fonts/kfgqpc-hafs-v3.ttf'),
   AmiriQuran_400Regular,
   Cairo_400Regular,
   Cairo_500Medium,

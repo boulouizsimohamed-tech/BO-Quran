@@ -2,6 +2,7 @@ import type { TextStyle } from 'react-native';
 
 /** Font families registered in App.tsx through expo-font. */
 export const fontFamily = {
+  mushaf: 'KFGQPCHafs',
   quran: 'AmiriQuran_400Regular',
   regular: 'Cairo_400Regular',
   medium: 'Cairo_500Medium',
@@ -78,7 +79,7 @@ export const textPresets = {
 
 export type TextPreset = keyof typeof textPresets;
 
-/** Minimum / maximum Quran font sizes offered in the reader. */
+/** Legacy preference bounds used when reading settings from older versions. */
 export const QURAN_FONT_SIZE = {
   min: 22,
   max: 40,
@@ -87,8 +88,7 @@ export const QURAN_FONT_SIZE = {
 } as const;
 
 /**
- * Base line-height ratio for Amiri Quran. Android's included font padding and
- * the final glyph descent are checked against native layout in MushafPage;
- * top/bottom clearance protects the first/last line's tashkeel.
+ * Legacy Amiri estimate used by older pagination helpers. The active reader
+ * uses official fixed rows and native KFGQPC Hafs metrics instead.
  */
 export const QURAN_LINE_HEIGHT_RATIO = 1.8;

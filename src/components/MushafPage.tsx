@@ -1,11 +1,12 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type TextLayoutEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { fontFamily, useTheme } from '../theme';
+import { useQuran } from '../context/QuranContext';
 import type { NumeralStyle } from '../types';
 import { formatNumber } from '../utils/format';
-import { buildSegmentTokens, fitMushafPage, formatAyahMarker, normalizeAyahText, type MushafPageContent } from '../utils/mushaf';
-import { BISMILLAH_TEXT } from '../services/quranService';
+import type { MushafPageContent } from '../utils/mushaf';
+import { getMushafRows, MUSHAF_EDITION, type MushafRow } from '../utils/mushafLines';
 
 export interface MushafPalette {
   pageBg: string;
@@ -69,149 +70,110 @@ interface PageProps {
   onToggleOverlay: () => void;
 }
 
-interface Fit { font: number; leading: number }
-// Cache only measurements, never text or page position. Returning to a measured
-// page does not restart fitting. Width/height keys keep rotation independent.
-const fitCache = new Map<string, Fit>();
-const MAX_CACHE = 1200;
-const HEIGHT_TOLERANCE = 1;
+const REFERENCE_FONT = 32;
+const MIN_READABLE_FONT = 18;
+interface LineMetric { width: number; height: number }
+const metricCache = new Map<string, readonly LineMetric[]>();
 
-/** Identical content is used by the visible page and its native sizing probe. */
-function PageText({ page, fit, numeralStyle, palette, onHeight, onLines }: {
-  page: MushafPageContent; fit: Fit; numeralStyle: NumeralStyle; palette: MushafPalette;
-  onHeight?: (height: number) => void;
-  onLines?: (index: number, event: TextLayoutEvent) => void;
+function RowText({ row, font, palette, onTextLayout, onLayout }: {
+  row: MushafRow; font: number; palette: MushafPalette;
+  onTextLayout?: React.ComponentProps<typeof Text>['onTextLayout'];
+  onLayout?: React.ComponentProps<typeof Text>['onLayout'];
 }) {
-  const { font, leading } = fit;
-  return <View onLayout={onHeight ? (event) => onHeight(event.nativeEvent.layout.height) : undefined}
-    style={{ paddingVertical: Math.max(3, font * 0.22) }}>
-    {page.segments.map((segment, index) => <View key={segment.surah.number}
-      style={{ marginBottom: index < page.segments.length - 1 ? font * 0.18 : 0 }}>
-      {segment.showsBanner ? <View style={[styles.banner, { backgroundColor: palette.bannerBg, paddingVertical: font * 0.12, marginBottom: font * 0.12 }]}>
-        <Text allowFontScaling={false} style={{ fontFamily: fontFamily.bold, color: palette.bannerTitle, textAlign: 'center', writingDirection: 'rtl', fontSize: Math.max(8, font * 0.65), includeFontPadding: true }}>سورة {segment.surah.name}</Text>
-      </View> : null}
-      {segment.showsBismillah ? <Text allowFontScaling={false} style={{
-        fontFamily: fontFamily.quran, color: palette.bismillah, fontSize: font * 0.82,
-        lineHeight: font * 0.82 * leading, includeFontPadding: true, textAlign: 'center',
-        writingDirection: 'rtl', paddingVertical: font * 0.1,
-      }}>{normalizeAyahText(BISMILLAH_TEXT)}</Text> : null}
-      <Text allowFontScaling={false} textBreakStrategy="simple" android_hyphenationFrequency="none"
-        onTextLayout={onLines ? (event) => onLines(index, event) : undefined}
-        style={[styles.quran, { color: palette.text, fontSize: font, lineHeight: font * leading,
-          paddingTop: font * 0.12, paddingBottom: font * 0.18 }]}>
-        {buildSegmentTokens(segment).map((token, tokenIndex) => <React.Fragment key={tokenIndex}>
-          {tokenIndex > 0 ? token.kind === 'marker' ? '\u00a0' : ' ' : ''}
-          {token.kind === 'marker' ? <Text style={{ color: palette.gold }}>{formatAyahMarker(token.ayahNumber, numeralStyle)}</Text>
-            : token.ornate ? <Text style={{ color: palette.gold }}>{token.text}</Text> : token.text}
-        </React.Fragment>)}
-      </Text>
-    </View>)}
-  </View>;
+  return <Text allowFontScaling={false} textBreakStrategy="simple" android_hyphenationFrequency="none"
+    onTextLayout={onTextLayout} onLayout={onLayout}
+    style={[styles.quran, { fontSize: font,
+      color: row.kind === 'surah' ? palette.bannerTitle : row.kind === 'bismillah' ? palette.bismillah : palette.text }]}>
+    {row.tokens ? row.tokens.map((token, index) => <React.Fragment key={index}>
+      {index ? token.marker ? '\u00a0' : ' ' : ''}
+      {token.marker ? <Text style={{ color: palette.gold }}>{token.text}</Text> : token.text}
+    </React.Fragment>) : row.text}
+  </Text>;
 }
 
-/**
- * Probe a candidate with Android's actual shaping and layout. The committed
- * page stays visible while this separate, inaccessible measurement is made;
- * overflow is resolved by font fitting, never by hiding/truncating page words.
- */
-function NativeProbe({ page, fit, numeralStyle, palette, onMeasure }: {
-  page: MushafPageContent; fit: Fit; numeralStyle: NumeralStyle; palette: MushafPalette;
-  onMeasure: (height: number, requiredLeading: number, lineCount: number) => void;
+/** One native measurement at a fixed font size, with no word rearrangement. */
+function NativeLineMeasure({ rows, palette, onComplete }: {
+  rows: readonly MushafRow[]; palette: MushafPalette;
+  onComplete: (metrics: readonly LineMetric[]) => void;
 }) {
-  const heightRef = useRef<number | null>(null);
-  const linesRef = useRef(new Map<number, number>());
-  const countRef = useRef(new Map<number, number>());
-  const frameRef = useRef<number | null>(null);
+  const widths = useRef(new Map<number, number>());
+  const heights = useRef(new Map<number, number>());
+  const extents = useRef(new Map<number, number>());
+  const frame = useRef<number | null>(null);
   const sent = useRef(false);
   const schedule = useCallback(() => {
-    if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
-    frameRef.current = requestAnimationFrame(() => {
-      if (sent.current || heightRef.current == null || linesRef.current.size !== page.segments.length) return;
+    if (frame.current != null) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      if (sent.current || widths.current.size !== rows.length || heights.current.size !== rows.length) return;
       sent.current = true;
-      onMeasure(heightRef.current, Math.max(1.8, ...linesRef.current.values()),
-        [...countRef.current.values()].reduce((sum, count) => sum + count, 0));
+      onComplete(rows.map((_, index) => ({ width: widths.current.get(index)!,
+        height: Math.max(heights.current.get(index)!, extents.current.get(index) ?? 0) })));
     });
-  }, [page, onMeasure]);
-  useEffect(() => () => { if (frameRef.current != null) cancelAnimationFrame(frameRef.current); }, []);
-  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.probe}>
-    <PageText page={page} fit={fit} numeralStyle={numeralStyle} palette={palette}
-      onHeight={(height) => { heightRef.current = height; schedule(); }}
-      onLines={(index, event) => {
-        // Native ascent/descent can exceed the requested line height for Quran
-        // combining marks. Increase clearance before accepting this candidate.
-        const extent = Math.max(0, ...event.nativeEvent.lines.map((line) => Math.abs(line.ascender) + Math.abs(line.descender)));
-        linesRef.current.set(index, (extent + 2) / fit.font);
-        countRef.current.set(index, event.nativeEvent.lines.length);
+  }, [rows, onComplete]);
+  useEffect(() => () => { if (frame.current != null) cancelAnimationFrame(frame.current); }, []);
+  return <View pointerEvents="none" accessible={false} accessibilityElementsHidden
+    importantForAccessibility="no-hide-descendants" style={styles.measure}>
+    {rows.map((row, index) => <RowText key={index} row={row} font={REFERENCE_FONT} palette={palette}
+      onLayout={(event) => { heights.current.set(index, event.nativeEvent.layout.height); schedule(); }}
+      onTextLayout={(event) => {
+        const lines = event.nativeEvent.lines;
+        widths.current.set(index, Math.max(1, ...lines.map((line) => line.width)));
+        extents.current.set(index, Math.max(0, ...lines.map((line) => Math.abs(line.ascender) + Math.abs(line.descender))));
         schedule();
-      }} />
+      }} />)}
   </View>;
 }
 
-function FittedText({ page, width, height, numeralStyle, palette }: {
-  page: MushafPageContent; width: number; height: number; numeralStyle: NumeralStyle; palette: MushafPalette;
+function FixedPageRows({ rows, width, height, pageIndex, palette, onFallback }: {
+  rows: readonly MushafRow[]; width: number; height: number; pageIndex: number;
+  palette: MushafPalette; onFallback: (fallback: boolean) => void;
 }) {
-  const cacheKey = `${page.pageIndex}:${width.toFixed(1)}:${height.toFixed(1)}:${numeralStyle}`;
-  const cached = fitCache.get(cacheKey);
-  const seed = useMemo(() => Math.min(52, fitMushafPage(page, width, height).fontSize), [page, width, height]);
-  const [candidate, setCandidate] = useState<Fit>(cached ?? { font: seed, leading: 1.8 });
-  const [visible, setVisible] = useState<Fit>(cached ?? { font: 6, leading: 2.2 });
-  const [done, setDone] = useState(!!cached);
-  const bounds = useRef({ good: 0, bad: 72, best: null as Fit | null, step: 0, spacing: false });
-  const onMeasure = useCallback((measured: number, requiredLeading: number, lineCount: number) => {
-    if (done) return;
-    if (requiredLeading > candidate.leading + 0.015) {
-      setCandidate({ ...candidate, leading: requiredLeading });
-      return;
-    }
-    const state = bounds.current;
-    const fits = measured <= height - HEIGHT_TOLERANCE;
-    const finish = (fit: Fit) => {
-      fitCache.set(cacheKey, fit);
-      if (fitCache.size > MAX_CACHE) fitCache.delete(fitCache.keys().next().value!);
-      setVisible(fit);
-      setDone(true);
-    };
-    if (state.spacing && state.best) {
-      finish(fits ? candidate : state.best);
-      return;
-    }
-    if (fits) {
-      if (!state.best) setVisible(candidate);
-      state.good = candidate.font; state.best = candidate;
-    }
-    else state.bad = candidate.font;
-    // Width estimates only seed this search. Every accepted font has been
-    // measured by native Text inside the actual header/footer-free viewport.
-    if ((state.bad - state.good <= 0.12 || state.step >= 16) && state.best) {
-      // A wrap changes height by a whole line. Use only modest extra leading
-      // to balance that remainder, then validate it natively once more.
-      if (fits && lineCount > 0) {
-        const extra = Math.min(0.12, Math.max(0, (height - measured - 2) / (lineCount * candidate.font)));
-        if (extra > 0.015) {
-          state.spacing = true;
-          setCandidate({ ...candidate, leading: candidate.leading + extra });
-          return;
-        }
-      }
-      finish(state.best);
-      return;
-    }
-    state.step += 1;
-    const next = state.good === 0 ? candidate.font / 2 : (state.good + state.bad) / 2;
-    setCandidate({ font: next, leading: candidate.leading });
-  }, [cacheKey, candidate, done, height]);
-  return <View style={styles.fitted}>
-    <PageText page={page} fit={visible} numeralStyle={numeralStyle} palette={palette} />
-    {!done ? <NativeProbe key={`${candidate.font}:${candidate.leading}`} page={page} fit={candidate}
-      numeralStyle={numeralStyle} palette={palette} onMeasure={onMeasure} /> : null}
+  const key = `${MUSHAF_EDITION}:KFGQPCHafs:${pageIndex}`;
+  const [metrics, setMetrics] = useState<readonly LineMetric[] | undefined>(() => metricCache.get(key));
+  const [nativeOverflow, setNativeOverflow] = useState(false);
+  const rowHeight = height / rows.length;
+  const font = useMemo(() => {
+    if (!metrics) return MIN_READABLE_FONT;
+    const widest = Math.max(...metrics.map((line) => line.width));
+    const tallest = Math.max(...metrics.map((line) => line.height));
+    // Extra pixel clearance handles native rounding at a different font size.
+    return Math.floor(Math.min(48, (width - 8) / widest * REFERENCE_FONT,
+      (rowHeight - 6) / tallest * REFERENCE_FONT) * 4) / 4;
+  }, [metrics, rowHeight, width]);
+  const fallback = !metrics || font < MIN_READABLE_FONT || nativeOverflow;
+  useEffect(() => { onFallback(!!metrics && fallback); }, [metrics, fallback, onFallback]);
+  const saveMetrics = useCallback((value: readonly LineMetric[]) => {
+    metricCache.set(key, value);
+    setMetrics(value);
+  }, [key]);
+  return <View style={styles.fill}>
+    {fallback ? <ScrollView style={styles.fill} contentContainerStyle={styles.fallbackContent}
+      showsVerticalScrollIndicator={!!metrics} nestedScrollEnabled accessibilityLabel="قراءة الصفحة كاملة مع تمرير عمودي عند ضيق الشاشة">
+      {rows.map((row, index) => <View key={index} style={[styles.fallbackRow, row.kind === 'surah' && { backgroundColor: palette.bannerBg }]}>
+        <RowText row={row} font={MIN_READABLE_FONT} palette={palette} />
+      </View>)}
+    </ScrollView> : <View style={styles.fill}>
+      {rows.map((row, index) => <View key={index} style={[styles.row, { height: rowHeight },
+        row.kind === 'surah' && { backgroundColor: palette.bannerBg }]}>
+        <RowText row={row} font={font} palette={palette}
+          onLayout={(event) => { if (event.nativeEvent.layout.height > rowHeight - 2) setNativeOverflow(true); }}
+          onTextLayout={(event) => {
+            if (event.nativeEvent.lines.length > 1 || event.nativeEvent.lines.some((line) => line.width > width - 2)) setNativeOverflow(true);
+          }} />
+      </View>)}
+    </View>}
+    {!metrics ? <NativeLineMeasure rows={rows} palette={palette} onComplete={saveMetrics} /> : null}
   </View>;
 }
 
-/** Fixed 604-page local text; measurement is isolated from pager state. */
+/** Local text and predefined rows from the same official Hafs edition. */
 export const MushafPageItem = memo(function MushafPageItem({ page, pageWidth, pageHeight, insets, numeralStyle, isBookmarked, onToggleOverlay }: PageProps) {
   const { isDark } = useTheme();
+  const { data } = useQuran();
   const palette = getMushafPalette(isDark);
+  const rows = useMemo(() => data ? getMushafRows(data, page.pageIndex) : [], [data, page.pageIndex]);
   const [box, setBox] = useState({ width: 0, height: 0 });
+  const [fallback, setFallback] = useState(false);
   return <View style={{ width: pageWidth, height: pageHeight, backgroundColor: palette.pageBg,
     paddingTop: insets.top + 3, paddingBottom: insets.bottom + 3,
     paddingLeft: insets.left + 5, paddingRight: insets.right + 5 }}>
@@ -224,12 +186,14 @@ export const MushafPageItem = memo(function MushafPageItem({ page, pageWidth, pa
       <Pressable onPress={onToggleOverlay} accessible={false} style={styles.viewport}
         onLayout={({ nativeEvent: { layout } }) => setBox((old) =>
           Math.abs(old.width - layout.width) < 0.5 && Math.abs(old.height - layout.height) < 0.5 ? old : { width: layout.width, height: layout.height })}>
-        {box.width > 0 && box.height > 0 ? <FittedText
-          key={`${page.pageIndex}:${box.width.toFixed(1)}:${box.height.toFixed(1)}:${numeralStyle}`}
-          page={page} width={box.width} height={box.height} numeralStyle={numeralStyle} palette={palette} /> : null}
+        {box.width > 0 && box.height > 0 && rows.length ? <FixedPageRows
+          key={`${page.pageIndex}:${box.width.toFixed(1)}:${box.height.toFixed(1)}`}
+          rows={rows} pageIndex={page.pageIndex} width={box.width} height={box.height} palette={palette} onFallback={setFallback} /> : null}
       </Pressable>
       <View style={[styles.footer, { borderTopColor: palette.innerFrame }]}>
-        <Text allowFontScaling={false} style={[styles.metaText, { color: palette.gold }]}>{formatNumber(page.pageNumber, numeralStyle)}</Text>
+        <Text allowFontScaling={false} style={[styles.metaText, { color: palette.gold }]}>
+          {formatNumber(page.pageNumber, numeralStyle)}{fallback ? ' • اسحب عمودياً لقراءة الصفحة كاملة' : ''}
+        </Text>
       </View>
     </View>
   </View>;
@@ -240,9 +204,11 @@ const styles = StyleSheet.create({
   meta: { height: 24, flexShrink: 0, flexDirection: 'row-reverse', alignItems: 'center', gap: 8 },
   metaText: { fontFamily: fontFamily.medium, fontSize: 11, lineHeight: 18, writingDirection: 'rtl' },
   viewport: { flex: 1, minHeight: 0 },
-  fitted: { flex: 1 },
-  probe: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 0 },
-  banner: { borderRadius: 10 },
-  quran: { fontFamily: fontFamily.quran, textAlign: 'right', writingDirection: 'rtl', includeFontPadding: true, letterSpacing: 0 },
-  footer: { height: 24, flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1, minHeight: 0 },
+  measure: { position: 'absolute', top: 0, left: 0, width: 16384, opacity: 0 },
+  row: { justifyContent: 'center', borderRadius: 8 },
+  quran: { fontFamily: fontFamily.mushaf, textAlign: 'center', writingDirection: 'rtl', includeFontPadding: true, letterSpacing: 0 },
+  fallbackContent: { paddingVertical: 4 },
+  fallbackRow: { paddingVertical: 4, borderRadius: 8 },
+  footer: { height: 26, flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
 });

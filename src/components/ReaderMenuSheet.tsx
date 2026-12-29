@@ -1176,7 +1176,7 @@ export function ReaderMenuSheet({
               })}
             </View>
             <ThemedText color="textMuted" align="center" style={styles.settingsHint}>
-              القراءة من نص القرآن المحفوظ على الجهاز، دون اتصال بالإنترنت.
+              حفص عن عاصم • إصدار مجمع الملك فهد يونيكود ٣٫٠، بالنص والخط والسطور المحفوظة داخل التطبيق. علامات الآيات بأرقامها الأصلية.
             </ThemedText>
           </ScrollView>
         ) : null}

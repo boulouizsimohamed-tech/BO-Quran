@@ -3,6 +3,8 @@ import {
   MUSHAF_PAGE_HIZB,
   MUSHAF_PAGE_JUZ,
   MUSHAF_PAGE_START_KEYS,
+  MUSHAF_JUZ_START_KEYS,
+  MUSHAF_HIZB_START_KEYS,
 } from '../data/mushafMeta';
 import { QURAN_LINE_HEIGHT_RATIO } from '../theme';
 import type { MushafTextAlign, QuranData, Surah } from '../types';
@@ -119,15 +121,15 @@ export function getSurahStartPageIndex(surahNumber: number): number {
 /** Zero-based page index where a juz (1..30) starts. */
 export function getJuzStartPageIndex(juz: number): number {
   const target = clamp(Math.round(juz), 1, 30);
-  const index = MUSHAF_PAGE_JUZ.findIndex((value) => value >= target);
-  return index >= 0 ? index : 0;
+  const start = decodeKey(MUSHAF_JUZ_START_KEYS[target - 1]);
+  return getPageIndexForVerse(start.surahNumber, start.ayahNumber);
 }
 
 /** Zero-based page index where a hizb (1..60) starts. */
 export function getHizbStartPageIndex(hizb: number): number {
   const target = clamp(Math.round(hizb), 1, 60);
-  const index = MUSHAF_PAGE_HIZB.findIndex((value) => value >= target);
-  return index >= 0 ? index : 0;
+  const start = decodeKey(MUSHAF_HIZB_START_KEYS[target - 1]);
+  return getPageIndexForVerse(start.surahNumber, start.ayahNumber);
 }
 
 /**

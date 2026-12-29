@@ -1,15 +1,15 @@
 /**
  * Builds the offline assets used by the app:
- *   - assets/quran.json           (Uthmani Quran text + surah metadata)
+ *   - assets/quran.json           (retains the imported official Hafs snapshot)
  *   - assets/fallback-reciters.json (curated reciters used when the API is unreachable)
  *
  * Usage: node scripts/build-data.mjs
  *
  * Sources:
- *   - https://api.quran.com/api/v4  (Quran text & chapter metadata)
+ *   - https://qurancomplex.gov.sa/quran-developer-platform (matched Hafs data)
  *   - https://www.mp3quran.net/api/v3 (reciters & audio servers)
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,51 +57,13 @@ function pickBestMoshaf(moshafs) {
 }
 
 async function buildQuran() {
-  const [versesResponse, chaptersResponse] = await Promise.all([
-    getJson('https://api.quran.com/api/v4/quran/verses/uthmani'),
-    getJson('https://api.quran.com/api/v4/chapters?language=ar'),
-  ]);
-
-  /** @type {Map<string, string>} */
-  const verseTexts = new Map();
-  for (const verse of versesResponse.verses ?? []) {
-    const text = String(verse.text_uthmani ?? '')
-      .replace(/^\uFEFF/, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (verse.verse_key && text) verseTexts.set(verse.verse_key, text);
+  // Quran text, font and explicit line assignments must remain one edition.
+  // Regenerate them with import-qpc-hafs.py and the checksum-pinned official ZIP.
+  const data = JSON.parse(await readFile(resolve(ROOT, 'assets/quran.json'), 'utf8'));
+  if (!data.source.includes('quran-data-hafs-3.0.zip') || data.surahs.length !== 114 || data.totalAyahs !== 6236) {
+    throw new Error('Import the official matched Hafs text/font/layout before building data');
   }
-
-  const surahs = [];
-  let totalAyahs = 0;
-
-  for (const chapter of chaptersResponse.chapters ?? []) {
-    const ayahs = [];
-    for (let ayah = 1; ayah <= chapter.verses_count; ayah += 1) {
-      const text = verseTexts.get(`${chapter.id}:${ayah}`);
-      if (!text) throw new Error(`Missing verse ${chapter.id}:${ayah}`);
-      ayahs.push({ numberInSurah: ayah, text });
-    }
-    totalAyahs += ayahs.length;
-    surahs.push({
-      number: chapter.id,
-      name: chapter.name_arabic,
-      englishName: chapter.name_simple,
-      revelationPlace: chapter.revelation_place === 'madinah' ? 'madinah' : 'makkah',
-      verseCount: chapter.verses_count,
-      ayahs,
-    });
-  }
-
-  if (surahs.length !== 114) throw new Error(`Expected 114 surahs, got ${surahs.length}`);
-  if (totalAyahs !== 6236) throw new Error(`Expected 6236 ayahs, got ${totalAyahs}`);
-
-  return {
-    source: 'https://api.quran.com/api/v4 (Uthmani text, Kufan numbering)',
-    surahCount: surahs.length,
-    totalAyahs,
-    surahs,
-  };
+  return data;
 }
 
 async function buildFallbackReciters() {

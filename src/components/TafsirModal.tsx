@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   ayahText: {
-    fontFamily: fontFamily.quran,
+    fontFamily: fontFamily.mushaf,
     textAlign: 'right',
     writingDirection: 'rtl',
   },

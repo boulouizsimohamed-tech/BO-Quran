@@ -2,7 +2,7 @@ import rawQuran from '../../assets/quran.json';
 import type { Ayah, QuranData, RevelationPlace, Surah } from '../types';
 
 /** Fallback basmala text; the reader prefers the text stored in quran.json. */
-export const BISMILLAH_TEXT = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ';
+export const BISMILLAH_TEXT = rawQuran.surahs[0].ayahs[0].text;
 
 export const REVELATION_LABELS: Record<RevelationPlace, string> = {
   makkah: 'مكية',
@@ -16,8 +16,6 @@ export class QuranDataError extends Error {
   }
 }
 
-/** Minimum time the skeleton stays visible so the cold start feels calm, not flashy. */
-const MIN_SKELETON_MS = 550;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -101,28 +99,19 @@ export function parseQuranData(raw: unknown): QuranData {
   };
 }
 
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
-}
-
 let cachedData: QuranData | null = null;
 let inflight: Promise<QuranData> | null = null;
 
 /**
  * Loads and validates the offline Quran text from `assets/quran.json`.
- * The first call keeps a short skeleton delay; later calls resolve instantly.
+ * No artificial wait or network request; subsequent calls reuse parsed data.
  */
 export function loadQuranData(): Promise<QuranData> {
   if (cachedData) return Promise.resolve(cachedData);
   if (inflight) return inflight;
 
   inflight = (async () => {
-    const [parsed] = await Promise.all([
-      Promise.resolve().then(() => parseQuranData(rawQuran as unknown)),
-      delay(MIN_SKELETON_MS),
-    ]);
+    const parsed = await Promise.resolve().then(() => parseQuranData(rawQuran as unknown));
     cachedData = parsed;
     return parsed;
   })().finally(() => {

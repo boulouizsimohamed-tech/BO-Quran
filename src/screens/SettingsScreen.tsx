@@ -23,6 +23,7 @@ import { PressableScale } from '../components/PressableScale';
 import { ThemedText } from '../components/ThemedText';
 import { UpdateModal } from '../components/UpdateModal';
 import { useSettings } from '../context/SettingsContext';
+import { QURAN_FONT_LICENSE } from '../data/quranFontLicense';
 import {
   checkForUpdatesNow,
   compareVersions,
@@ -300,6 +301,7 @@ const NUMERAL_OPTIONS: ReadonlyArray<{
 type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'error';
 
 export function SettingsScreen({ onBack }: SettingsScreenProps) {
+  const [showQuranLicense, setShowQuranLicense] = useState(false);
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { colors, mode, setThemeMode, progress } = useTheme();
@@ -650,6 +652,22 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
           hint="تطبيق هادئ لقراءة القرآن الكريم والاستماع إليه"
         />
         <AboutCard />
+        <SectionHeading icon="library-outline" title="مصدر المصحف" />
+        <AnimatedSurface delay={0} style={styles.sectionCard}>
+          <ThemedText align="center">مصحف المدينة النبوية • حفص عن عاصم</ThemedText>
+          <ThemedText color="textMuted" align="center">
+            النص العثماني والخط وتوزيع السطور: مجمع الملك فهد لطباعة المصحف الشريف، إصدار يونيكود ٣٫٠. محفوظة داخل التطبيق للقراءة دون اتصال. علامات الآيات بالأرقام العربية الأصلية.
+          </ThemedText>
+          <PressableScale accessibilityRole="link" accessibilityLabel="المصدر الرسمي لنص المصحف والخط"
+            onPress={() => { void Linking.openURL('https://qurancomplex.gov.sa/quran-developer-platform').catch(() => undefined); }}>
+            <ThemedText color="accent" align="center">المصدر الرسمي وحقوق الخط</ThemedText>
+          </PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityState={{ expanded: showQuranLicense }}
+            onPress={() => setShowQuranLicense((value) => !value)}>
+            <ThemedText color="accent" align="center">{showQuranLicense ? 'إخفاء ترخيص الخط' : 'عرض ترخيص الخط المحفوظ داخل التطبيق'}</ThemedText>
+          </PressableScale>
+          {showQuranLicense ? <ThemedText color="textMuted" style={{ fontSize: 11, lineHeight: 17, textAlign: 'left', writingDirection: 'ltr' }}>{QURAN_FONT_LICENSE}</ThemedText> : null}
+        </AnimatedSurface>
         </View>
       </ScrollView>
 

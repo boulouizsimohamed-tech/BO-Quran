@@ -1,31 +1,28 @@
-# Local text reader
+# Text reader verification
 
-The image reader introduced by f4c77f2 has been removed without reverting the theme, player, updates, or other v1.0.3 work. No page image request or download gate remains. The existing bundled Quran JSON and 604-page verse map supply reading, bookmarks, and navigation. Font-size and alignment controls remain removed.
+## Implementation
 
-## Layout
+`MushafPage` uses the fixed rows from the matched official Hafs Unicode 3.0 package. No approximate word-width pagination or iterative font search is used by the active reader. Native Text measures the shaped width, height, ascent, and descent of each predefined row once at a reference font size; metrics are cached by edition, font, and page. The actual header/footer-free viewport, safe areas, and mini-player reservation determine the displayed size. Exact-mode rows use equal vertical slots with ordinary word spaces and centered alignment. Heading and Bismillah rows are included in the same composition.
 
-ReadingScreen measures its actual root view. Each MushafPage measures the flex space between its header and separate footer, after safe-area and mini-player space is reserved. The page text uses natural Arabic shaping and right alignment with regular word spaces; markers remain joined to the preceding word by a non-breaking space.
+The actual rendering is checked for unexpected wrapping/height overflow. If the fixed layout would need a font below 18 dp or native checks report overflow, the page uses a labeled vertical-scroll fallback at 18 dp. It keeps the complete canonical page and its fixed row sequence, permits wrapping within a row, and keeps the footer outside the scroll area. Font controls remain removed. This fallback is intentional for small/short viewports rather than silently hiding text or making it unreadably small.
 
-The old correction loop used stale measurements and stopped after a fixed number of corrections. It also introduced a changing footer guard. The replacement measures candidate text blocks in an inaccessible sizing probe with the same native Text styles as the visible page. The visible text contains the entire page; it is never truncated, scrolled vertically, or clipped to resolve overflow. Native block height includes banners, basmala, font padding, and extra clearance for marks. Native line ascent/descent can increase the line height before a candidate is accepted. A bounded font search retains only verified fits; a small final line-spacing adjustment is measured again before use. Estimates only seed the search.
+There is a brief local measurement phase on an uncached page, with complete readable text available and no loading indicator. Native font metrics are not proof of every ink pixel's bounds on every Android renderer; screenshots remain necessary.
 
-Measured fits are cached in memory by page, viewport, and numeral style. Local measurements never change the 604-page array, page index, FlatList key, or reading anchor. The list remounts for actual viewport changes (such as rotation), at the current page. Reading position commits after a swipe settles. Returning to a previously measured page reuses its fit.
+Page/verse identities are independent of measurement. The pager is not repaginated by Text callbacks. The existing ReadingScreen measured viewport, swipe settling, safe areas, audio reserve, rotation positioning, bookmarks, and verse anchors are retained. Only neighboring pages mount. Theme/player/update features are preserved.
 
-## Completed checks
+## Completed validation
 
-- `npx tsc --noEmit`
-- `node scripts/check-reader-data.cjs`: all 604 page boundaries; all 6,236 verses exactly once in source order; normalized word text preserved; one marker per verse; every verse maps back to its containing page.
-- Representative metadata pages: 1, 2, 8, 16, 151, 302, 303, 450, 603, 604. Shortest verse 2:1 is on page 2; longest verse 2:282 is on page 48.
-- Image downloads, manifest, and source documentation removed. The exact old image directory is cleaned on reader entry. expo-file-system remains because APK updates still use it.
-- No Android device was connected (`adb devices -l` returned an empty list). No Android visual checks have been completed and no APK has been built.
+- Official source ZIP SHA-256 equals the published checksum.
+- Importer compares every one of the 83,867 text/marker tokens in the DOCX with official JSON and checks all 6,236 verse page/line bounds.
+- `node scripts/check-reader-data.cjs`: 604 pages; 114 surahs; all 6,236 verses exactly once and in order; exact normalized token content; one marker per verse; correct page mappings; exact line and verse string hashes; 114 headings; 112 Bismillah rows; all official line bounds; stale bookmark hint handling; juz/hizb page navigation; bundled font SHA-256.
+- Font cmap inspection found coverage for all 83 distinct codepoints used by the Quran, headings, Bismillah, and end markers.
+- `npx tsc --noEmit` passed.
+- No connected Android device (`adb devices -l` empty), and no configured emulator was listed. No Android screenshots, portrait/landscape visual checks, fast-swipe tests, or offline phone tests have been completed. No APK was built.
 
-## Required phone checks
+## Phone checks still required
 
-1. Open in airplane mode. Check pages 1, 2, 8, 16, 48, 151, 302, 303, 450, 603, 604 in portrait and landscape, in both themes. Inspect the first and final harakat, all line boundaries, basmala, surah banners, and footer clearance.
-2. Swipe rapidly in both directions, stop midway then release, and rotate while near page 302. Confirm page and text stay stable after settling.
-3. Jump by surah, page, and juz; save a bookmark, close/reopen offline, and check last read and bookmark destinations. Test an existing bookmark from an older build.
-4. Start audio so the mini-player appears. Confirm the entire page refits above it and returns correctly after the player is dismissed.
-5. Confirm there is no download prompt or font-size control, and previously downloaded image storage is reclaimed.
-
-## Limits requiring visual review
-
-Native measurements cannot prove every ink pixel's bounds on an untested Android renderer. A new viewport has a brief local fitting phase; it does not require the network. Fixed 604-page boundaries require smaller type in short landscape viewports. A modest bottom remainder can remain when the next font increment would add a full line; the renderer limits added leading rather than stretching word spaces to fill it.
+1. In airplane mode, open pages 1, 8, 16, 48, 100, 200, 302, 400, 500, 603, 604 in both themes. Check every row, final haraka, marker, footer, surah heading and Bismillah. Page 48 contains the longest verse; page 2 includes a one-word verse.
+2. Rotate each representative page. Check fixed-row mode where readable and the labeled scroll fallback on short landscape viewports. Confirm all content can be read and nothing lies under the footer or mini-player.
+3. Swipe rapidly both ways, interrupt swipes, rotate, jump by surah/page/juz, and check the settled page number. Reopen an old bookmark affected by the 25 changed edition boundaries and confirm it still opens its verse's page.
+4. Restart offline and check last-read/bookmark destinations. Start/pause audio and verify mini-player clearance. Confirm no download prompt or font-size control appears.
+5. Open Settings source credit and embedded font license offline. The external source link alone requires connectivity.
