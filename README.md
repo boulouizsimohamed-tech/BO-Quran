@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.2 (~37 MB)</strong></a>
+  <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest"><strong>تحميل آخر نسخة APK — BO Quran v1.0.3 (~37 MB)</strong></a>
 </p>
 
 تطبيق جوال هادئ لقراءة القرآن الكريم والاستماع إليه، مبني بـ **React Native + Expo (SDK 58) + TypeScript**، بواجهة عربية RTL بالكامل، ومصحف عثماني بملء الشاشة يعمل دون اتصال، وتلاوات مباشرة من <code dir="ltr">mp3quran.net</code>.
