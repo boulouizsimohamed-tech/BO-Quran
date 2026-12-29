@@ -7,6 +7,7 @@ import type {
   Reciter,
   ReciterCache,
   ThemeMode,
+  ThemePreference,
 } from '../types';
 import { QURAN_FONT_SIZE } from '../theme/typography';
 
@@ -20,6 +21,7 @@ export const STORAGE_KEYS = {
   lastRead: `${PREFIX}last-read`,
   bookmark: `${PREFIX}bookmark`,
   readingBookmarks: 'sakinah:v2:reading-bookmarks',
+  readerDisplay: 'sakinah:v1:reader-display',
   selectedReciter: `${PREFIX}selected-reciter`,
   recitersCache: `${PREFIX}reciters-cache`,
 } as const;
@@ -142,11 +144,11 @@ async function writeJson(key: string, value: unknown): Promise<boolean> {
 /*  Public, strongly typed helpers                                            */
 /* -------------------------------------------------------------------------- */
 
-export function getStoredTheme(): Promise<ThemeMode | null> {
-  return readJson(STORAGE_KEYS.theme, isThemeMode);
+export function getStoredTheme(): Promise<ThemePreference | null> {
+  return readJson(STORAGE_KEYS.theme, (value): value is ThemePreference => value === 'system' || isThemeMode(value));
 }
 
-export function setStoredTheme(mode: ThemeMode): Promise<boolean> {
+export function setStoredTheme(mode: ThemePreference): Promise<boolean> {
   return writeJson(STORAGE_KEYS.theme, mode);
 }
 

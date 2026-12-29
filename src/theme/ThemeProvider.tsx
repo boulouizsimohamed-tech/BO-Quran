@@ -12,12 +12,14 @@ import { AccessibilityInfo, Platform, StyleSheet, View, useColorScheme, useWindo
 import * as SystemUI from 'expo-system-ui';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated';
 import { darkColors, lightColors, palettes } from './colors';
-import type { Palette, ThemeMode } from '../types';
+import type { Palette, ThemeMode, ThemePreference } from '../types';
 import { getStoredTheme, setStoredTheme } from '../services/storageService';
 import { triggerHaptic } from '../utils/haptics';
 
 export interface ThemeContextValue {
   mode: ThemeMode;
+  preference: ThemePreference;
+  setThemePreference: (preference: ThemePreference, origin?: { x: number; y: number }) => void;
   isDark: boolean;
   /** Resolved palette for the current mode (for icons, spinners, SVG...). */
   colors: Palette;
@@ -49,6 +51,8 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
   const systemScheme = useColorScheme();
   const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<ThemeMode | null>(null);
+  const [preference, setPreference] = useState<ThemePreference>('system');
+  const preferenceRef = useRef<ThemePreference>('system');
   const [wave, setWave] = useState<{ fx: number; fy: number; color: string; edge: string } | null>(null);
   const waveScale = useSharedValue(0);
   const waveOpacity = useSharedValue(0);
@@ -108,7 +112,9 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
       const saved = await getStoredTheme();
       if (cancelled) return;
 
-      const initial: ThemeMode = saved ?? (systemScheme === 'dark' ? 'dark' : 'light');
+      preferenceRef.current = saved ?? 'system';
+      setPreference(preferenceRef.current);
+      const initial: ThemeMode = saved && saved !== 'system' ? saved : (systemScheme === 'dark' ? 'dark' : 'light');
       modeRef.current = initial;
       progress.value = initial === 'dark' ? 1 : 0;
       chromeWriteRef.current = applySystemChrome(initial);
@@ -132,7 +138,7 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const setThemeMode = useCallback(
+  const applyMode = useCallback(
     (next: ThemeMode, origin?: { x: number; y: number }) => {
       if (modeRef.current === next) return;
       modeRef.current = next;
@@ -143,10 +149,6 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
       const chromeRequest = ++chromeRequestRef.current;
       chromeWriteRef.current = chromeWriteRef.current.then(() =>
         chromeRequest === chromeRequestRef.current ? applySystemChrome(next) : undefined,
-      );
-      storageWriteRef.current = storageWriteRef.current.then(
-        () => setStoredTheme(next),
-        () => setStoredTheme(next),
       );
       triggerHaptic('selection');
       if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
@@ -183,6 +185,19 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
     [height, progress, waveOpacity, waveScale, width],
   );
 
+  const setThemePreference = useCallback((next: ThemePreference, origin?: { x: number; y: number }) => {
+    preferenceRef.current = next;
+    setPreference(next);
+    storageWriteRef.current = storageWriteRef.current.then(() => setStoredTheme(next), () => setStoredTheme(next));
+    applyMode(next === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : next, origin);
+  }, [applyMode, systemScheme]);
+  const setThemeMode = useCallback((next: ThemeMode, origin?: { x: number; y: number }) => {
+    setThemePreference(next, origin);
+  }, [setThemePreference]);
+  useEffect(() => {
+    if (modeRef.current && preferenceRef.current === 'system') applyMode(systemScheme === 'dark' ? 'dark' : 'light');
+  }, [systemScheme, applyMode]);
+
   const toggleTheme = useCallback((origin?: { x: number; y: number }) => {
     setThemeMode(modeRef.current === 'dark' ? 'light' : 'dark', origin);
   }, [setThemeMode]);
@@ -190,14 +205,14 @@ export function ThemeProvider({ children, onReady }: PropsWithChildren<ThemeProv
   const value = useMemo<ThemeContextValue | null>(() => {
     if (mode === null) return null;
     return {
-      mode,
+      mode, preference, setThemePreference,
       isDark: mode === 'dark',
       colors: mode === 'dark' ? darkColors : lightColors,
       progress,
       toggleTheme,
       setThemeMode,
     };
-  }, [mode, progress, setThemeMode, toggleTheme]);
+  }, [mode, preference, setThemePreference, progress, setThemeMode, toggleTheme]);
 
   if (!value) return null;
 

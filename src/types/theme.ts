@@ -1,4 +1,5 @@
 export type ThemeMode = 'light' | 'dark';
+export type ThemePreference = ThemeMode | 'system';
 
 /** Semantic colour tokens shared by both themes. */
 export interface Palette {

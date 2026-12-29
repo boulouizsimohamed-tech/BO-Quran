@@ -17,6 +17,11 @@ import { MushafPageItem } from '../components/MushafPage';
 import { ReadingBookmark } from '../components/ReadingBookmark';
 import { bookmarkPageIndex, type BookmarkLocation } from '../utils/readingBookmarks';
 import { removeDownloadedMushafImages } from '../services/readerMigration';
+import { useReaderDisplay } from '../context/ReaderDisplayContext';
+import { useReaderBrightness } from '../hooks/useReaderBrightness';
+import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
+import { Platform } from 'react-native';
 
 export interface ReadingScreenProps {
   surahNumber: number;
@@ -27,6 +32,9 @@ export interface ReadingScreenProps {
 }
 
 export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, onOpenPlayer }: ReadingScreenProps) {
+  const { preferences } = useReaderDisplay();
+  useReaderBrightness();
+  const readingRows = useRef(new Map<number, number>());
   const window = useWindowDimensions();
   const [viewport, setViewport] = useState({ width: window.width, height: window.height });
   const { width, height } = viewport;
@@ -122,10 +130,10 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
   const renderPage = useCallback(({ item }: { item: MushafPageContent }) => (
     <MushafPageItem page={item} pageWidth={width} pageHeight={height}
       insets={{ ...insets, bottom: insets.bottom + miniPlayerReserve }}
-      numeralStyle={numeralStyle}
+      numeralStyle={numeralStyle} readingRows={readingRows} onTurnPage={() => jump(item.pageIndex + 1)} canTurnPage={item.pageIndex < 603}
       isBookmarked={bookmarkedPages.has(item.pageIndex)} onOpenBookmarks={openBookmarks}
       onToggleOverlay={() => setOverlayVisible((visible) => !visible)} />
-  ), [width, height, insets, miniPlayerReserve, numeralStyle, bookmarkedPages, openBookmarks]);
+  ), [width, height, insets, miniPlayerReserve, numeralStyle, bookmarkedPages, openBookmarks, jump]);
 
   if (!data || pages.length !== MUSHAF_PAGE_COUNT) {
     return <View style={[styles.gate, { backgroundColor: colors.background }]}><ThemedText align="center">تعذّر تحميل بيانات المصحف.</ThemedText><PressableScale onPress={onBack}><ThemedText align="center">العودة</ThemedText></PressableScale></View>;
@@ -136,6 +144,8 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
       if (box.width > 0 && box.height > 0) setViewport((old) =>
         Math.abs(old.width - box.width) < 0.5 && Math.abs(old.height - box.height) < 0.5 ? old : { width: box.width, height: box.height });
     }} style={[styles.root, { backgroundColor: isDark ? '#0B1C1B' : '#FBF7EC' }]}>
+      <StatusBar hidden={!preferences.showStatusBar} style={isDark ? 'light' : 'dark'} />
+      {Platform.OS === 'android' ? <NavigationBar hidden={!preferences.showBottomControls} /> : null}
       <FlatList key={`text:${Math.round(width)}x${Math.round(height)}`}
         ref={listRef} data={pages} horizontal inverted pagingEnabled
         renderItem={renderPage} keyExtractor={(item) => String(item.pageIndex)}
@@ -156,11 +166,11 @@ export function ReadingScreen({ surahNumber, startAyah, startPageIndex, onBack, 
           <PressableScale onPress={openAudio} accessibilityLabel="التلاوة" style={styles.icon}><Ionicons name="headset-outline" size={21} color={colors.text} /></PressableScale>
           <PressableScale onPress={() => { setOverlayVisible(false); setMenuVisible(true); }} accessibilityLabel="قائمة المصحف" style={styles.icon}><Ionicons name="menu" size={22} color={colors.text} /></PressableScale>
         </View>
-        <View style={[styles.quickBar, { bottom, backgroundColor: colors.surface }]}>
+        {preferences.showBottomControls ? <View style={[styles.quickBar, { bottom, backgroundColor: colors.surface }]}>
           <PressableScale onPress={() => jump(currentIndex - 1)} disabled={currentIndex === 0} accessibilityLabel="الصفحة السابقة" style={styles.icon}><Ionicons name="chevron-forward" size={23} color={colors.text} /></PressableScale>
           <ThemedText>الصفحة {formatNumber(currentIndex + 1, numeralStyle)} من {formatNumber(MUSHAF_PAGE_COUNT, numeralStyle)}</ThemedText>
           <PressableScale onPress={() => jump(currentIndex + 1)} disabled={currentIndex === MUSHAF_PAGE_COUNT - 1} accessibilityLabel="الصفحة التالية" style={styles.icon}><Ionicons name="chevron-back" size={23} color={colors.text} /></PressableScale>
-        </View>
+        </View> : null}
       </> : null}
       <ReaderMenuSheet visible={menuVisible} onClose={() => setMenuVisible(false)} page={page} pageCount={MUSHAF_PAGE_COUNT}
         dynamicMode={false} resolveVersePageIndex={getPageIndexForVerse} resolveMushafPageToActivePage={(number) => number - 1}

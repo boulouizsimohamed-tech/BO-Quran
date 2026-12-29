@@ -1,0 +1,18 @@
+{
+  "id": "3c7bf0e0-2cf4-4c39-817e-9a042d9b45d3",
+  "status": "FINISHED",
+  "platform": "ANDROID",
+  "distribution": "INTERNAL",
+  "buildProfile": "preview",
+  "appVersion": "1.0.4",
+  "appBuildVersion": "8",
+  "appIdentifier": "com.boulouiz.boquran",
+  "artifacts": {
+    "buildUrl": "https://expo.dev/artifacts/eas/dq182fxWgeP8C8uGLeQ-ddHQd6Z6TD8scOYVJvtrvwU.apk",
+    "applicationArchiveUrl": "https://expo.dev/artifacts/eas/dq182fxWgeP8C8uGLeQ-ddHQd6Z6TD8scOYVJvtrvwU.apk"
+  },
+  "createdAt": "2026-12-29T23:08:39.043Z",
+  "completedAt": "2026-12-29T23:17:28.182Z",
+  "expirationDate": "2027-01-12T23:08:39.058Z",
+  "gitCommitHash": "fbffdeddca4b7f59cfaf7704bb76f933bfea2482"
+}

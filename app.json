@@ -2,7 +2,7 @@
   "expo": {
     "name": "BO Quran",
     "slug": "bo-quran",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "boquran",
@@ -27,7 +27,8 @@
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.REQUEST_INSTALL_PACKAGES"
-      ]
+      ],
+      "versionCode": 8
     },
     "web": {
       "favicon": "./assets/icon.png",

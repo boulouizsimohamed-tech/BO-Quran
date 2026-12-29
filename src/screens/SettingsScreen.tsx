@@ -42,7 +42,7 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import type { ColorKey, NumeralStyle, ThemeMode } from '../types';
+import type { ColorKey, NumeralStyle, ThemePreference } from '../types';
 import { formatNumber } from '../utils/format';
 
 export interface SettingsScreenProps {
@@ -277,10 +277,11 @@ function AboutCard() {
 /* -------------------------------------------------------------------------- */
 
 const THEME_OPTIONS: ReadonlyArray<{
-  mode: ThemeMode;
+  mode: ThemePreference;
   label: string;
   icon: React.ComponentProps<typeof Ionicons>['name'];
 }> = [
+  { mode: 'system', label: 'النظام', icon: 'phone-portrait-outline' },
   { mode: 'light', label: 'نهاري', icon: 'sunny-outline' },
   { mode: 'dark', label: 'ليلي', icon: 'moon-outline' },
 ];
@@ -304,7 +305,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
   const [showQuranLicense, setShowQuranLicense] = useState(false);
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { colors, mode, setThemeMode, progress } = useTheme();
+  const { colors, preference, setThemePreference, progress } = useTheme();
   const {
     numeralStyle,
     setNumeralStyle,
@@ -434,11 +435,11 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         <AnimatedSurface delay={20} style={styles.sectionCard}>
           <View style={styles.themeRow}>
             {THEME_OPTIONS.map((option) => {
-              const selected = mode === option.mode;
+              const selected = preference === option.mode;
               return (
                 <PressableScale
                   key={option.mode}
-                  onPress={(event) => setThemeMode(option.mode, { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
+                  onPress={(event) => setThemePreference(option.mode, { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY })}
                   scaleTo={0.96}
                   haptic="selection"
                   style={[

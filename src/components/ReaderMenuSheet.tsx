@@ -30,7 +30,7 @@ import {
   spacing,
   useTheme,
 } from '../theme';
-import type { NumeralStyle, Surah, ThemeMode } from '../types';
+import type { NumeralStyle, Surah } from '../types';
 import { REPEAT_MODE_OPTIONS } from '../utils/audioUi';
 import {
   formatNumber,
@@ -50,6 +50,7 @@ import { SurahBadge } from './Ornament';
 import { PressableScale } from './PressableScale';
 import { SearchBar } from './SearchBar';
 import { ThemedText } from './ThemedText';
+import { ReaderDisplaySettings } from './ReaderDisplaySettings';
 
 export interface ReaderMenuSheetProps {
   visible: boolean;
@@ -96,15 +97,6 @@ const VIEW_TITLES: Record<MenuView, string> = {
   audio: 'اسمع وكرّر',
   settings: 'إعدادات الشاشة',
 };
-
-const THEME_OPTIONS: ReadonlyArray<{
-  mode: ThemeMode;
-  label: string;
-  icon: ComponentProps<typeof Ionicons>['name'];
-}> = [
-  { mode: 'light', label: 'نهاري', icon: 'sunny-outline' },
-  { mode: 'dark', label: 'ليلي', icon: 'moon-outline' },
-];
 
 const NUMERAL_OPTIONS: ReadonlyArray<{
   style: NumeralStyle;
@@ -224,7 +216,7 @@ export function ReaderMenuSheet({
 }: ReaderMenuSheetProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const { colors, mode, setThemeMode } = useTheme();
+  const { colors } = useTheme();
   const { data } = useQuran();
   const {
     numeralStyle,
@@ -1082,51 +1074,7 @@ export function ReaderMenuSheet({
             showsVerticalScrollIndicator={false}
             bounces={false}
           >
-            <GroupLabel title="المظهر" />
-            <View style={styles.themeRow}>
-              {THEME_OPTIONS.map((option) => {
-                const selected = mode === option.mode;
-                return (
-                  <PressableScale
-                    key={option.mode}
-                    onPress={(event) => {
-                      const origin = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-                      setThemeMode(option.mode, origin);
-                      onClose();
-                    }}
-                    scaleTo={0.96}
-                    haptic="selection"
-                    style={[
-                      styles.themeOption,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceAlt,
-                        borderColor: selected ? colors.accent : 'transparent',
-                      },
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`الوضع ${option.label}`}
-                  >
-                    <Ionicons
-                      name={option.icon}
-                      size={18}
-                      color={selected ? colors.accent : colors.textMuted}
-                    />
-                    <ThemedText
-                      color={selected ? 'accent' : 'textSecondary'}
-                      style={styles.themeOptionText}
-                    >
-                      {option.label}
-                    </ThemedText>
-                    <Ionicons
-                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={17}
-                      color={selected ? colors.accent : colors.borderStrong}
-                    />
-                  </PressableScale>
-                );
-              })}
-            </View>
+            <ReaderDisplaySettings />
 
             <GroupLabel title="شكل الأرقام" />
             <View style={styles.themeRow}>

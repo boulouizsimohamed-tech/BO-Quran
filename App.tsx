@@ -20,6 +20,7 @@ import { UpdateModal } from './src/components/UpdateModal';
 import { AudioProvider } from './src/context/AudioContext';
 import { QuranProvider } from './src/context/QuranContext';
 import { SettingsProvider } from './src/context/SettingsContext';
+import { ReaderDisplayProvider } from './src/context/ReaderDisplayContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import {
   checkForUpdateOnStartup,
@@ -178,11 +179,13 @@ function AppRoot() {
       <SafeAreaProvider>
         <ThemeProvider onReady={handleThemeReady}>
           <SettingsProvider onReady={handleSettingsReady}>
+            <ReaderDisplayProvider>
             <QuranProvider>
               <AudioProvider>
                 <AppShell ready={themeReady && settingsReady} />
               </AudioProvider>
             </QuranProvider>
+            </ReaderDisplayProvider>
           </SettingsProvider>
         </ThemeProvider>
       </SafeAreaProvider>

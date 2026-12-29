@@ -94,7 +94,7 @@
 
 إصدار <code dir="ltr">v1.0.3</code> قيد التجهيز ولم يُبنَ أو يُنشر بعد؛ رابط التحميل أدناه يشير إلى أحدث APK منشور.
 
-1. انتقل إلى صفحة [الإصدارات (Releases)](https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest) وحمّل ملف <code dir="ltr">BO-Quran-v1.0.2.apk</code> (~37 MB).
+1. انتقل إلى صفحة [الإصدارات (Releases)](https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest) وحمّل أحدث ملف APK متاح ضمن الإصدار المنشور.
 2. ثبّته على هاتف Android (موجّه للأجهزة الحديثة بمعمارية <code dir="ltr">arm64-v8a</code>).
 3. إذا كانت لديك نسخة تجريبية أقدم وفشل التحديث، احذفها أولاً ثم ثبّت الإصدار الجديد.
 

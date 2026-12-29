@@ -1,0 +1,20 @@
+{
+  "version": "1.0.4",
+  "applicationId": "com.boulouiz.boquran",
+  "versionCode": 8,
+  "intendedAssetName": "BO-Quran-v1.0.4.apk",
+  "published": false,
+  "easArtifactUrl": "https://expo.dev/artifacts/eas/dq182fxWgeP8C8uGLeQ-ddHQd6Z6TD8scOYVJvtrvwU.apk",
+  "apkSha256": "61cee68d3db6f724d057f383963848453baa4d08c4ddd17b74d29337b849db20",
+  "githubReleaseUrl": null,
+  "updateEndpointActivated": false,
+  "easBuildId": "3c7bf0e0-2cf4-4c39-817e-9a042d9b45d3",
+  "buildStatus": "FINISHED",
+  "previousPublishedVersion": "1.0.3",
+  "previousPublishedVersionCode": 2,
+  "signingCertificateSha256Expected": "6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5",
+  "apkBytes": 39522680,
+  "certificateMatchesPublishedRelease": true,
+  "deviceUpgradeTested": false,
+  "artifactExpiresAt": "2027-01-12T23:08:39.058Z"
+}

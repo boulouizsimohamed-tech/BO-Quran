@@ -28,7 +28,7 @@ const { parseQuranData } = load(path.join(root, 'src/services/quranService.ts'))
 const { buildMushafPage, getPageIndexForVerse, buildSegmentTokens, normalizeAyahText } = load(path.join(root, 'src/utils/mushaf.ts'));
 const data = parseQuranData(JSON.parse(fs.readFileSync(path.join(root, 'assets/quran.json'), 'utf8')));
 const actual = [];
-const samples = new Set([1, 2, 8, 16, 48, 100, 200, 302, 400, 500, 603, 604]);
+const samples = new Set([1, 2, 3, 5, 8, 16, 48, 100, 200, 302, 400, 500, 603, 604]);
 let longest = { words: 0 };
 let shortest = { words: Infinity };
 for (let index = 0; index < 604; index += 1) {
