@@ -1176,7 +1176,7 @@ export function ReaderMenuSheet({
               })}
             </View>
             <ThemedText color="textMuted" align="center" style={styles.settingsHint}>
-              صور المصحف: Quran-Images © 2026 Miftah Fentaw (MIT). أرقام الصفحات والآيات في الصور ثابتة.
+              القراءة من نص القرآن المحفوظ على الجهاز، دون اتصال بالإنترنت.
             </ThemedText>
           </ScrollView>
         ) : null}

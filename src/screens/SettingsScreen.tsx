@@ -483,7 +483,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         <SectionHeading
           icon="language-outline"
           title="شكل الأرقام"
-          hint="طريقة عرض الأرقام في القوائم والمشغّل؛ أرقام صور المصحف ثابتة"
+          hint="طريقة عرض الأرقام في المصحف والقوائم والمشغّل"
         />
         <AnimatedSurface delay={120} style={styles.sectionCard}>
           <View style={styles.themeRow}>

@@ -222,7 +222,7 @@ export async function clearStoredData(): Promise<void> {
   }
 }
 
-/** Discard reader typography preferences after migrating to fixed page images. */
+/** Discard reader typography preferences that no longer apply to the automatically fitted reader. */
 export async function removeLegacyReaderPreferences(): Promise<void> {
   await AsyncStorage.multiRemove([STORAGE_KEYS.fontSize, STORAGE_KEYS.mushafTextAlign]);
 }
