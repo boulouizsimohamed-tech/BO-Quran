@@ -52,3 +52,6 @@ Thumbs.db
 
 # Keep downloaded release binaries and verification material out of cloud archives.
 /releases
+
+# Private local native backups and build diagnostics.
+/.local-build/

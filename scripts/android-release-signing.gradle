@@ -1,0 +1,30 @@
+// Local Windows builds only. Passwords arrive through the process environment;
+// no credential values are stored in native source or passed on the command line.
+def signingEnv = [
+    storeFile: System.getenv('BO_QURAN_STORE_FILE'),
+    storePassword: System.getenv('BO_QURAN_STORE_PASSWORD'),
+    keyAlias: System.getenv('BO_QURAN_KEY_ALIAS'),
+    keyPassword: System.getenv('BO_QURAN_KEY_PASSWORD')
+]
+if (signingEnv.values().any { !it }) {
+    throw new GradleException('Release signing is not configured. Run scripts/build-android-local.ps1; do not fall back to debug signing.')
+}
+if (!new File(signingEnv.storeFile).isFile()) {
+    throw new GradleException('The private release keystore is unavailable.')
+}
+android {
+    signingConfigs {
+        boQuranRelease {
+            storeFile new File(signingEnv.storeFile)
+            storePassword signingEnv.storePassword
+            keyAlias signingEnv.keyAlias
+            keyPassword signingEnv.keyPassword
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.boQuranRelease
+            debuggable false
+        }
+    }
+}

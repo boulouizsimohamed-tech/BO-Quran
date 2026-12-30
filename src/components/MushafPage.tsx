@@ -101,6 +101,9 @@ function RowText({ row, font, palette, onTextLayout, onLayout }: {
   </Text>;
 }
 
+// Reuse the identical glyph renderer without altering portrait composition.
+export { RowText as MushafRowText };
+
 /** One native measurement at a fixed font size, with no word rearrangement. */
 function NativeLineMeasure({ rows, palette, onComplete }: {
   rows: readonly MushafRow[]; palette: MushafPalette;

@@ -7,7 +7,7 @@ const GITHUB_HEADERS = {
   Accept: 'application/vnd.github+json',
   'User-Agent': 'BO-Quran-App',
 };
-const FALLBACK_VERSION = '1.0.4';
+const FALLBACK_VERSION = '1.1.4';
 
 const UPDATE_STATE_KEY = 'sakinah:v1:update-check-state';
 /** Background startup checks run at most once per 24 hours. */

@@ -1,0 +1,90 @@
+{
+  "apk": "D:\\BO-Quran\\releases\\v1.1.4\\BO-Quran-v1.1.4.apk",
+  "versionName": "1.1.4",
+  "versionCode": 10,
+  "applicationId": "com.boulouiz.boquran",
+  "bytes": 39531872,
+  "MiB": 37.7,
+  "sha256": "ab3bc38ce58fe0250513cfab1c013cfee4f753115443693b7facafebdd5deab0",
+  "signatureValid": true,
+  "certificateMatchesPublishedRelease": true,
+  "signingCertificateSha256": "6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5",
+  "debuggable": false,
+  "architecture": "arm64-v8a",
+  "minSdk": 24,
+  "targetSdk": 36,
+  "currentGeneratedBundleMatchesApk": true,
+  "hermesBundleSha256": "d56f1f6e4bef3dcda9b843e6f563e17472657c920b346ad98afafcbd3399a18a",
+  "quranVerseStringsPresent": 6236,
+  "officialLayoutIdentityPresent": true,
+  "resources": {
+    "assets/fonts/kfgqpc-hafs-v3.ttf": {
+      "apkEntry": "res/f1.ttf",
+      "sha256": "9ccd82324319bfe9e57efd34c830770ce86655f01661ca06b50e3b0c20073c57",
+      "comparison": "identical file bytes"
+    },
+    "assets/sakina_makkiya.png": {
+      "apkEntry": "res/8k.png",
+      "sourceSha256": "1a478a530b796cb559357ee2300c2c01ee4fff3941613008e87bf73bc120c84c",
+      "alphaAndBlackWhitePixelSha256": [
+        "c738269b84b4dc35bed92dc31db73a3f4c43541b6984284da745d412f6f37f6a",
+        "c0666e5608ca6ccc7dd3871ef50cdd0e892367bffe79b0102628bc4724b1e20e",
+        "a576754f0bf1a62340879560bd69c7fb267aa28122de1603173034f849d73aaa"
+      ],
+      "comparison": "identical alpha; identical rendered pixels over black and white"
+    },
+    "assets/sakina_madaniya.png": {
+      "apkEntry": "res/Ky.png",
+      "sourceSha256": "7c42b3821b3a51e04f33d7c40f0cdc00d81fa33745f16cada3e5abe7e538a312",
+      "alphaAndBlackWhitePixelSha256": [
+        "644f4054f9b37d763ba9e952f7dee70ba2c8dae023258d80c6694b9d55de7dca",
+        "8cbfc4021c2af43f59808d64d65cf1cfa1bf5e6fa724a18f8784e9267fe68292",
+        "496504dd729fddfeb86c67d87e85535706ab502fcb277f7b86915e6145eaab53"
+      ],
+      "comparison": "identical alpha; identical rendered pixels over black and white"
+    }
+  },
+  "localFonts": [
+    "res/3Y.ttf",
+    "res/59.ttf",
+    "res/As.ttf",
+    "res/B1.ttf",
+    "res/C-.ttf",
+    "res/CU.ttf",
+    "res/F-.ttf",
+    "res/Fw.ttf",
+    "res/Gw.ttf",
+    "res/Hx.ttf",
+    "res/Ic.ttf",
+    "res/M_.ttf",
+    "res/Oh.ttf",
+    "res/Oj.ttf",
+    "res/QV.ttf",
+    "res/S5.ttf",
+    "res/UL.ttf",
+    "res/bV.ttf",
+    "res/dq.ttf",
+    "res/f1.ttf",
+    "res/gg.ttf",
+    "res/nF.ttf",
+    "res/oI.ttf",
+    "res/pE.ttf",
+    "res/pt.ttf",
+    "res/q4.ttf",
+    "res/rg.ttf",
+    "res/th.ttf",
+    "res/zM.ttf"
+  ],
+  "compiledSourceSha256": {
+    "src/components/LandscapeReadingList.tsx": "c54ba9594433f9b3edae67cbdd393bd79f61a61dcedb5aaa1d1d799866941781",
+    "src/utils/landscapeNavigation.ts": "f030737cbe581efe0958ff07af5a14104e37a2a5dc3a1834e464c23b0c7e62fd",
+    "src/screens/ReadingScreen.tsx": "fe7165bacfb72e049cf23add60efae937e89ca14f4909441393dffe3d2dac1fb",
+    "src/components/MushafPage.tsx": "8743cb2353c8e240f5c3203dfd72beb791a10f9121bd4477ce1a56163c0ae75c",
+    "src/components/ReaderMenuSheet.tsx": "e83f76f72fec632ba77862bc9c569bfd11bd672a8a8a9b297afeffaec03f4b5b",
+    "src/data/mushafMeta.ts": "3bd23c094de2a98afff47aa96fb1710d41107ef6f2d08bc1cd67b54a11a0045b"
+  },
+  "deviceUpgradeTested": false,
+  "androidVisualTestsCompleted": false,
+  "published": false,
+  "updateActivated": false
+}

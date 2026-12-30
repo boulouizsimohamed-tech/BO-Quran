@@ -1,0 +1,39 @@
+v1.1.4 APK
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=, OU=, O=, L=, ST=, C=
+V2 Signer: certificate SHA-256 digest: 6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5
+V2 Signer: certificate SHA-1 digest: 7f6b7230e0765aa53d7517abfc8e5a8506df260b
+V2 Signer: certificate MD5 digest: 55a332eca5a407e34208e25754f5a764
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 2048
+V2 Signer: public key SHA-256 digest: 50cb294cf318cfb6b16329141e1b2f92d2a4fad9b7af2acd39c1c126a3147d52
+V2 Signer: public key SHA-1 digest: 549faf9bc4e32decd4caf09a82e6f17c54a9bd78
+V2 Signer: public key MD5 digest: d7640d8e6ff567b4931717473c5ef138
+
+v1.0.4 published baseline APK
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=, OU=, O=, L=, ST=, C=
+V2 Signer: certificate SHA-256 digest: 6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5
+V2 Signer: certificate SHA-1 digest: 7f6b7230e0765aa53d7517abfc8e5a8506df260b
+V2 Signer: certificate MD5 digest: 55a332eca5a407e34208e25754f5a764
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 2048
+V2 Signer: public key SHA-256 digest: 50cb294cf318cfb6b16329141e1b2f92d2a4fad9b7af2acd39c1c126a3147d52
+V2 Signer: public key SHA-1 digest: 549faf9bc4e32decd4caf09a82e6f17c54a9bd78
+V2 Signer: public key MD5 digest: d7640d8e6ff567b4931717473c5ef138

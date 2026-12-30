@@ -1,0 +1,16 @@
+{
+  "baselineVersion": "1.0.4",
+  "baselineVersionCode": 8,
+  "applicationId": "com.boulouiz.boquran",
+  "baselineApkPath": "releases/v1.0.4/BO-Quran-v1.0.4.apk",
+  "baselinePublicUrl": "https://github.com/boulouizsimohamed-tech/BO-Quran/releases/download/v1.0.4/BO-Quran-v1.0.4.apk",
+  "baselineApkBytes": 39522680,
+  "baselineApkSha256": "61cee68d3db6f724d057f383963848453baa4d08c4ddd17b74d29337b849db20",
+  "matchesGithubAssetDigest": true,
+  "baselineApksignerVerified": true,
+  "baselineSignatureScheme": "v2",
+  "expectedSignerCertificateSha256": "6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5",
+  "newApkVerified": true,
+  "newCertificateMatchesBaseline": true,
+  "deviceUpgradeTested": false
+}

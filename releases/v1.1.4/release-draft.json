@@ -1,0 +1,33 @@
+{
+  "version": "1.1.4",
+  "tagName": "v1.1.4",
+  "title": "BO-Quran v1.1.4 — Seamless Landscape Reading",
+  "applicationId": "com.boulouiz.boquran",
+  "versionCode": 10,
+  "intendedAssetName": "BO-Quran-v1.1.4.apk",
+  "published": false,
+  "githubReleaseUrl": null,
+  "githubApkDownloadUrl": null,
+  "updateEndpointActivated": false,
+  "easArtifactUrl": null,
+  "easBuildId": null,
+  "buildStatus": "LOCAL_FINISHED_VERIFIED",
+  "previousPublishedVersion": "1.0.4",
+  "previousPublishedVersionCode": 8,
+  "signingCertificateSha256Expected": "6047e17ee0a667a1bfc7170a8a81cfb9ead9bf3bc0546be06085e522171c11f5",
+  "deviceUpgradeTested": false,
+  "updatePublicationRequirements": [
+    "Publish stable GitHub Release tag v1.1.4 after device checks",
+    "Attach the verified BO-Quran-v1.1.4.apk asset",
+    "Verify the GitHub asset download URL before advertising the release"
+  ],
+  "reservedRemoteVersionCode": 9,
+  "versionCodeNote": "Local APK is verified as versionCode 10. EAS remote remains 9; before a future cloud build, reconcile the remote counter to at least 10 so preview autoIncrement produces 11 or higher.",
+  "buildMethod": "Windows native Gradle :app:assembleRelease --no-daemon",
+  "localApkPath": "D:\\BO-Quran\\releases\\v1.1.4\\BO-Quran-v1.1.4.apk",
+  "apkBytes": 39531872,
+  "apkMiB": 37.7,
+  "apkSha256": "ab3bc38ce58fe0250513cfab1c013cfee4f753115443693b7facafebdd5deab0",
+  "certificateMatchesPublishedRelease": true,
+  "remoteVersionCodeAtLocalBuild": 9
+}

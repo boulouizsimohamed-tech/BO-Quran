@@ -49,3 +49,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.iml
+
+# Private local native backups and build diagnostics.
+/.local-build/
+
+# Verified root APK explicitly requested for GitHub.
+!/BO-Quran-v1.1.4.apk

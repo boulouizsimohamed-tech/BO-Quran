@@ -1,0 +1,23 @@
+{
+  "requestedVersion": "1.1.4",
+  "profile": "preview",
+  "platform": "android",
+  "distribution": "internal",
+  "artifactType": "apk",
+  "command": "npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --no-wait --json",
+  "result": "BLOCKED_EAS_FREE_QUOTA",
+  "exitCode": 1,
+  "buildId": null,
+  "apkCreated": false,
+  "credentials": "Existing remote Android keystore selected; no credentials generated or changed",
+  "remoteVersionCodeBefore": 8,
+  "remoteVersionCodeAfter": 9,
+  "expectedVersionCodeOnNextAutoIncrement": 10,
+  "quotaResetDateReportedByEas": "2027-01-01",
+  "billingChanged": false,
+  "error": "This account has used its Android builds from the Free plan this month. EAS rejected the submission after uploading the source archive.",
+  "latestExistingBuildId": "3c7bf0e0-2cf4-4c39-817e-9a042d9b45d3",
+  "latestExistingBuildVersionCode": 8,
+  "published": false,
+  "updateActivated": false
+}

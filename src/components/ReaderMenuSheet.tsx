@@ -51,6 +51,7 @@ import { PressableScale } from './PressableScale';
 import { SearchBar } from './SearchBar';
 import { ThemedText } from './ThemedText';
 import { ReaderDisplaySettings } from './ReaderDisplaySettings';
+import { MUSHAF_JUZ_START_KEYS, MUSHAF_HIZB_START_KEYS } from '../data/mushafMeta';
 
 export interface ReaderMenuSheetProps {
   visible: boolean;
@@ -71,6 +72,7 @@ export interface ReaderMenuSheetProps {
   onGoToBookmark: () => void;
   /** Jumps the reader to a zero-based Mushaf page index. */
   onJumpToPage: (pageIndex: number) => void;
+  onJumpToVerse?: (surah: number, ayah: number) => void;
   /** Opens the page tafsir modal (called after the sheet closes). */
   onOpenTafsir: () => void;
   /** Opens the Dua Khatm Al-Quran modal (called after the sheet closes). */
@@ -210,6 +212,7 @@ export function ReaderMenuSheet({
   onSaveBookmark,
   onGoToBookmark,
   onJumpToPage,
+  onJumpToVerse,
   onOpenTafsir,
   onOpenDua,
   onOpenPlayer,
@@ -275,6 +278,13 @@ export function ReaderMenuSheet({
     },
     [onClose, onJumpToPage],
   );
+
+  const jumpVerseAndClose = useCallback((key: number, fallback: number) => {
+    if (!onJumpToVerse) { jumpAndClose(fallback); return; }
+    Keyboard.dismiss();
+    onJumpToVerse(Math.floor(key / 1000), key % 1000);
+    onClose();
+  }, [onJumpToVerse, jumpAndClose, onClose]);
 
   /* ----------------------------- Surah search ----------------------------- */
   const surahs = useMemo<Surah[]>(() => data?.surahs ?? [], [data]);
@@ -344,7 +354,7 @@ export function ReaderMenuSheet({
       const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(activeIndex)}
+          onPress={() => jumpVerseAndClose(item.number * 1000 + 1, activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
@@ -369,7 +379,7 @@ export function ReaderMenuSheet({
         </PressableScale>
       );
     },
-    [colors, dynamicMode, jumpAndClose, numeralStyle, pageCount, resolveVersePageIndex],
+    [colors, dynamicMode, jumpVerseAndClose, numeralStyle, pageCount, resolveVersePageIndex],
   );
 
   const resolveIndexStartPage = useCallback(
@@ -386,7 +396,7 @@ export function ReaderMenuSheet({
       const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(activeIndex)}
+          onPress={() => jumpVerseAndClose(MUSHAF_HIZB_START_KEYS[item - 1], activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
@@ -413,7 +423,7 @@ export function ReaderMenuSheet({
         </PressableScale>
       );
     },
-    [colors, jumpAndClose, numeralStyle, resolveIndexStartPage],
+    [colors, jumpVerseAndClose, numeralStyle, resolveIndexStartPage],
   );
 
   const renderJuzRow = useCallback(
@@ -422,7 +432,7 @@ export function ReaderMenuSheet({
       const activePage = activeIndex + 1;
       return (
         <PressableScale
-          onPress={() => jumpAndClose(activeIndex)}
+          onPress={() => jumpVerseAndClose(MUSHAF_JUZ_START_KEYS[item - 1], activeIndex)}
           scaleTo={0.985}
           haptic="selection"
           style={[styles.listRow, { backgroundColor: colors.surfaceAlt }]}
@@ -449,7 +459,7 @@ export function ReaderMenuSheet({
         </PressableScale>
       );
     },
-    [colors, jumpAndClose, numeralStyle, resolveIndexStartPage],
+    [colors, jumpVerseAndClose, numeralStyle, resolveIndexStartPage],
   );
 
   const currentPageNumber = page?.pageNumber ?? 1;
