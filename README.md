@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/boulouizsimohamed-tech/BO-Quran/releases/latest">
-    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.3-0F766E?style=for-the-badge&logo=github&logoColor=white" />
+    <img alt="Release" src="https://img.shields.io/badge/Release-v1.0.4-0F766E?style=for-the-badge&logo=github&logoColor=white" />
   </a>
   <img alt="Android" src="https://img.shields.io/badge/Android-arm64--v8a-3DDC84?style=for-the-badge&logo=android&logoColor=white" />
   <img alt="React Native" src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
